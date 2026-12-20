@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Media;
-using PPTBoard.Core.Models;
 using PPTBoard.Ink;
 
 namespace PPTBoard.App.Board;
@@ -44,7 +43,7 @@ public sealed class InkLayer : FrameworkElement
             {
                 foreach (var stroke in _engine.Document.Current.Strokes)
                 {
-                    if (!stroke.IsActive) DrawStroke(dc, stroke);
+                    if (!stroke.IsActive) WatercolorPainter.Draw(dc, stroke);
                 }
             }
         }
@@ -61,36 +60,6 @@ public sealed class InkLayer : FrameworkElement
         if (_cache is not null) dc.DrawDrawing(_cache);
 
         foreach (var stroke in _engine.ActiveStrokes)
-            DrawStroke(dc, stroke);
-    }
-
-    private static void DrawStroke(DrawingContext dc, InkStroke stroke)
-    {
-        var color = Color.FromArgb(stroke.Color.A, stroke.Color.R, stroke.Color.G, stroke.Color.B);
-        var brush = new SolidColorBrush(color);
-        var pen = new Pen(brush, stroke.Width)
-        {
-            StartLineCap = PenLineCap.Round,
-            EndLineCap = PenLineCap.Round,
-            LineJoin = PenLineJoin.Round
-        };
-
-        var points = stroke.Points;
-        if (points.Count == 0) return;
-        if (points.Count == 1)
-        {
-            dc.DrawEllipse(brush, null, new Point(points[0].X, points[0].Y), stroke.Width / 2, stroke.Width / 2);
-            return;
-        }
-
-        var geometry = new StreamGeometry();
-        using (var ctx = geometry.Open())
-        {
-            ctx.BeginFigure(new Point(points[0].X, points[0].Y), false, false);
-            for (int i = 1; i < points.Count; i++)
-                ctx.LineTo(new Point(points[i].X, points[i].Y), true, false);
-        }
-        geometry.Freeze();
-        dc.DrawGeometry(null, pen, geometry);
+            WatercolorPainter.Draw(dc, stroke);
     }
 }

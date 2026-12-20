@@ -20,7 +20,7 @@
             <Button x:Name="NextButton" Style="{StaticResource DockButtonStyle}" Margin="4,0,0,0" Click="OnNextClick" ToolTip="下一页">
                 <Path Style="{StaticResource IconPathStyle}" Data="M8,4 L15,10 L8,16"/>
             </Button>
-            <Button x:Name="PenButton" Style="{StaticResource DockButtonStyle}" Margin="4,0,0,0" Click="OnPenClick" ToolTip="原生笔">
+            <Button x:Name="PenButton" Style="{StaticResource DockButtonStyle}" Margin="4,0,0,0" Click="OnPenClick" ToolTip="水彩笔（画板）/ 原生笔（放映）">
                 <Path Style="{StaticResource IconPathStyle}" Data="M4,16 L4,12 L12,4 L16,8 L8,16 Z"/>
             </Button>
             <Button x:Name="EraserButton" Style="{StaticResource DockButtonStyle}" Margin="4,0,0,0" Click="OnEraserClick" ToolTip="橡皮擦（擦除手写笔迹，Ctrl+E）">

@@ -47,7 +47,9 @@ internal static class Program
         RenderContent(new MainDockWindow(layout), 332, 40, Path.Combine(outDir, "dock.png"));
         RenderContent(new PenDockWindow(layout, engine), 666, 56, Path.Combine(outDir, "pen-dock.png"));
         RenderContent(new BoardWindow(layout, engine), 1664, 984, Path.Combine(outDir, "board.png"));
+        RenderElement(BuildWatercolorDemoHost(), 1200, 720, Path.Combine(outDir, "watercolor-demo.png"));
         RenderContent(new ColorPanelWindow(layout), 340, 500, Path.Combine(outDir, "color-panel.png"));
+        RenderContent(new PenOptionsWindow(layout), 300, 48, Path.Combine(outDir, "pen-options.png"));
         RenderContent(new ClearSliderWindow(layout), 400, 44, Path.Combine(outDir, "clear-slider.png"));
 
         var menu = new PageMenuWindow(layout, engine);
@@ -134,6 +136,25 @@ internal static class Program
         var items = menu.FindName("ItemsPanel") as System.Windows.Controls.WrapPanel;
         Check("page menu item count", items is not null && items.Children.Count == engine.Document.PageCount);
 
+        // 水彩笔渲染：中心半透明、湿边更淡、边界外纯白、两笔重叠加深。
+        var wc = new InkEngine();
+        wc.SetStyle(new PenStyle(InkColor.Red, 16));
+        Stroke(wc, 1, new[] { (40, 80), (260, 80) });
+        var one = RenderPagePixels(wc, 300, 160);
+        byte Center(byte[] px, int x, int y) => px[(y * 300 + x) * 4 + 1];
+        byte center = Center(one, 150, 80);
+        byte edge = Center(one, 150, 90);
+        byte outside = Center(one, 150, 105);
+        Check("watercolor center translucent", center > 80 && center < 200);
+        Check("watercolor wet edge lighter than center", edge > center + 15);
+        Check("watercolor outside wash is white", outside > 248);
+
+        Stroke(wc, 2, new[] { (150, 20), (150, 140) });
+        var two = RenderPagePixels(wc, 300, 160);
+        byte overlap = Center(two, 150, 80);
+        byte single = Center(two, 60, 80);
+        Check("watercolor overlap darkens", overlap + 20 < single);
+
         Console.WriteLine("SELFTEST " + (failures == 0 ? "PASS" : "FAIL") + " failures=" + failures);
         return failures;
     }
@@ -157,6 +178,47 @@ internal static class Program
         engine.Document.GoTo(0);
 
         return engine;
+    }
+
+    private static System.Windows.Controls.Border BuildWatercolorDemoHost()
+    {
+        var e = new InkEngine();
+        e.SetStyle(new PenStyle(InkColor.Black, 6));
+        Stroke(e, 1, new[] { (80, 120), (200, 78), (330, 120), (450, 78), (580, 110), (700, 150) });
+        e.SetStyle(new PenStyle(InkColor.Red, 10));
+        Stroke(e, 2, new[] { (96, 230), (220, 200), (350, 240), (480, 195), (610, 235), (740, 210) });
+        e.SetStyle(new PenStyle(InkColor.Blue, 16));
+        Stroke(e, 3, new[] { (100, 350), (260, 330), (430, 370), (600, 330), (760, 365) });
+        e.SetStyle(new PenStyle(new InkColor(255, 0, 150, 136), 24));
+        Stroke(e, 4, new[] { (120, 500), (280, 460), (430, 520), (600, 470), (780, 510) });
+        e.SetStyle(new PenStyle(new InkColor(160, 142, 36, 170), 10));
+        Stroke(e, 5, new[] { (160, 600), (300, 560), (450, 610), (620, 565), (800, 600) });
+        e.SetStyle(new PenStyle(InkColor.Red, 24));
+        Stroke(e, 6, new[] { (820, 110), (900, 180), (840, 270), (920, 330), (860, 430) });
+        e.SetStyle(new PenStyle(InkColor.Blue, 10));
+        Stroke(e, 7, new[] { (820, 280), (960, 250), (880, 380), (1000, 330) });
+        e.SetStyle(new PenStyle(new InkColor(255, 253, 140, 20), 24));
+        Stroke(e, 8, new[] { (850, 520), (880, 530) });
+        e.SetStyle(new PenStyle(new InkColor(255, 0, 150, 136), 24));
+        Stroke(e, 9, new[] { (980, 520), (1000, 520) });
+        var layer = new InkLayer();
+        layer.Attach(e);
+        return new System.Windows.Controls.Border { Background = Brushes.White, Child = layer };
+    }
+
+    private static byte[] RenderPagePixels(InkEngine engine, int width, int height)
+    {
+        var layer = new InkLayer();
+        layer.Attach(engine);
+        var host = new System.Windows.Controls.Border { Background = Brushes.White, Child = layer };
+        host.Measure(new Size(width, height));
+        host.Arrange(new Rect(0, 0, width, height));
+        host.UpdateLayout();
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(host);
+        var pixels = new byte[width * height * 4];
+        bitmap.CopyPixels(pixels, width * 4, 0);
+        return pixels;
     }
 
     private static void Stroke(InkEngine engine, int pointerId, (int X, int Y)[] points)

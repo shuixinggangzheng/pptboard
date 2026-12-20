@@ -17,38 +17,10 @@ public static class PageThumbnail
             if (sourceWidth <= 0 || sourceHeight <= 0) { }
 
             double scale = Math.Min(pixelWidth / Math.Max(1, sourceWidth), pixelHeight / Math.Max(1, sourceHeight));
+            dc.PushTransform(new ScaleTransform(scale, scale));
             foreach (var stroke in page.Strokes)
-            {
-                var points = stroke.Points;
-                if (points.Count == 0) continue;
-
-                var color = Color.FromArgb(stroke.Color.A, stroke.Color.R, stroke.Color.G, stroke.Color.B);
-                var brush = new SolidColorBrush(color);
-                var pen = new Pen(brush, Math.Max(1, stroke.Width * scale))
-                {
-                    StartLineCap = PenLineCap.Round,
-                    EndLineCap = PenLineCap.Round,
-                    LineJoin = PenLineJoin.Round
-                };
-
-                if (points.Count == 1)
-                {
-                    dc.DrawEllipse(brush, null,
-                        new Point(points[0].X * scale, points[0].Y * scale),
-                        stroke.Width * scale / 2, stroke.Width * scale / 2);
-                    continue;
-                }
-
-                var geometry = new StreamGeometry();
-                using (var ctx = geometry.Open())
-                {
-                    ctx.BeginFigure(new Point(points[0].X * scale, points[0].Y * scale), false, false);
-                    for (int i = 1; i < points.Count; i++)
-                        ctx.LineTo(new Point(points[i].X * scale, points[i].Y * scale), true, false);
-                }
-                geometry.Freeze();
-                dc.DrawGeometry(null, pen, geometry);
-            }
+                WatercolorPainter.Draw(dc, stroke);
+            dc.Pop();
         }
 
         var bitmap = new RenderTargetBitmap(pixelWidth, pixelHeight, 96, 96, PixelFormats.Pbgra32);

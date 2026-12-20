@@ -17,7 +17,8 @@ public sealed class InkStroke
         Color = color;
         Width = Math.Clamp(width, PenStyle.MinWidth, PenStyle.MaxWidth);
         _points.Add(first);
-        Bounds = new RectD(first.X - Width / 2, first.Y - Width / 2, Width, Width);
+        double half = Width * WatercolorProfile.OuterScale / 2;
+        Bounds = new RectD(first.X - half, first.Y - half, half * 2, half * 2);
     }
 
     public long Id { get; }
@@ -31,10 +32,11 @@ public sealed class InkStroke
     internal void AddPoint(InkPoint point)
     {
         _points.Add(point);
-        double left = Math.Min(Bounds.Left, point.X - Width / 2);
-        double top = Math.Min(Bounds.Top, point.Y - Width / 2);
-        double right = Math.Max(Bounds.Right, point.X + Width / 2);
-        double bottom = Math.Max(Bounds.Bottom, point.Y + Width / 2);
+        double half = Width * WatercolorProfile.OuterScale / 2;
+        double left = Math.Min(Bounds.Left, point.X - half);
+        double top = Math.Min(Bounds.Top, point.Y - half);
+        double right = Math.Max(Bounds.Right, point.X + half);
+        double bottom = Math.Max(Bounds.Bottom, point.Y + half);
         Bounds = new RectD(left, top, right - left, bottom - top);
     }
 

@@ -170,4 +170,36 @@ public class InkEngineTests
 
         Assert.Single(e.Document.Current.Strokes);
     }
+
+    [Fact]
+    public void StrokeBounds_IncludeWatercolorOuterWetEdge()
+    {
+        var e = NewEngine();
+        e.PointerDown(1, 100, 100);
+        var stroke = e.Document.Current.Strokes[0];
+        double half = 6 * WatercolorProfile.OuterScale / 2;
+
+        Assert.Equal(100 - half, stroke.Bounds.Left, 6);
+        Assert.Equal(100 - half, stroke.Bounds.Top, 6);
+
+        e.PointerMove(1, 200, 100);
+        Assert.Equal(200 + half, stroke.Bounds.Right, 6);
+        Assert.Equal(100 + half, stroke.Bounds.Bottom, 6);
+    }
+
+    [Fact]
+    public void Eraser_HitsWatercolorWetEdge_ButNotFarOutsideIt()
+    {
+        var e = NewEngine();
+        DrawLine(e, 1, 100, 100, 300, 100); // width 6 -> outer half 4.8 + eraser 16 = 20.8
+
+        e.SetTool(InkTool.Eraser);
+        e.PointerDown(2, 200, 121);
+        e.PointerUp(2);
+        Assert.Single(e.Document.Current.Strokes);
+
+        e.PointerDown(2, 200, 119.5);
+        e.PointerUp(2);
+        Assert.Empty(e.Document.Current.Strokes);
+    }
 }

@@ -160,7 +160,7 @@ public sealed class InkEngine
 
     private bool HitTest(InkStroke stroke, double x, double y)
     {
-        double tolerance = stroke.Width / 2 + EraserRadius;
+        double tolerance = stroke.Width * WatercolorProfile.OuterScale / 2 + EraserRadius;
         double toleranceSq = tolerance * tolerance;
         var points = stroke.Points;
 
