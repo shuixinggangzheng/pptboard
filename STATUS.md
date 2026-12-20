@@ -1,13 +1,13 @@
 # PPTBoard 进度与验收状态
 
-更新：2026-12-20（0.1.4 水彩笔）
+更新：2026-12-20（0.1.5 放映水彩笔覆盖层，取代原生笔）
 
 ## 已实现
 
 - 模块化解决方案：Core（布局/主题/接口）、Ink（多指笔迹、撤销、擦除）、Wps（WPS/PowerPoint COM）、App（WPF 浮层）、watcher（C）
 - 主 dock：288×40，贴屏幕底居中；颜色点 / 上一页 / 下一页 / 笔 / 画板 / 结束放映
 - 画板：1664×984（1920×1080 基准），滑入滑出、灰条撤销/橡皮/收起、页面框
-- 画笔 dock：5 预设色 + 自定义色盘、5 档粗细 + 无级滑杆；画板水彩笔笔触（半透明湿边、叠色加深、笔触平滑）
+- 画笔 dock：5 预设色 + 自定义色盘、5 档粗细 + 无级滑杆；画板与放映覆盖层共用水彩笔笔触（半透明湿边、叠色加深、笔触平滑）
 - 颜色面板：色相环 + 明度 + 不透明度
 - 滑动清空本页
 - 右侧页面菜单：2 列缩略图、新建页、删除页（二次确认）、收起
@@ -105,7 +105,7 @@
 
 ## 安装包
 
-- `PPTBoard-0.1.4-setup.exe`（.NET Framework WinForms，无管理员，写入 HKCU 自启 + 应用卸载项）
+- `PPTBoard-0.1.5-setup.exe`（.NET Framework WinForms，无管理员，写入 HKCU 自启 + 应用卸载项）
 - 已在本机静默安装/卸载各验证一次；当前本机为 setup 安装态。
 - 开发机上的 WPS Office 已按要求卸载（安装目录、自启项、卸载项、COM 类、快捷方式、设置项），`%LOCALAPPDATA%\Kingsoft\WPS Cloud Files` 用户云缓存保留。
 
@@ -141,6 +141,18 @@
 - UI 文案：长按笔二级菜单「笔」→「水彩笔」；主 dock 笔按钮提示改为「水彩笔（画板）/ 原生笔（放映）」。
 - 测试：Core 11 + Ink 19 共 30 项通过；`--selftest` 16 项通过（新增水彩中心半透明/湿边更淡/边界外纯白/重叠加深 4 项）；离屏渲染 `artifacts/watercolor-preview/watercolor-demo.png`（样张）与 `board.png` 已检查。开发机无触摸屏，真机多点书写仍需在一体机复测。
 - 版本 0.1.4，setup/zip 重新打包。
+
+## 0.1.5 原生笔改为水彩笔覆盖层（2026-12-20）
+
+- 主 dock 的笔不再调用 WPS/PowerPoint 原生笔（`SetNativePen/SetNativePointer(2)/SetNativePenColor`）；改由新的全屏透明 `SlideshowInkWindow` 承载放映水彩批注，位于主 dock/弹层之下。
+- 拿起：覆盖层显示并去掉 `WS_EX_TRANSPARENT`，接受 Stylus/Touch/Mouse 输入（与画板相同的客户区 DIP、pointerId、capture/lost cancel）；放下：加 `WS_EX_TRANSPARENT` 点击穿透，笔迹保留在当前幻灯片上；空笔迹且放下时覆盖层隐藏。`SetClickThrough` 修改扩展样式后补 `SetWindowPos(SWP_FRAMECHANGED)`。
+- 水彩渲染复用 `WatercolorPainter`；`_slideInk` 颜色/粗细随 `_ink.Style` 同步。放映水彩笔不依赖 `NativePenSupported`，笔按钮在放映中始终可用。
+- 橡皮：拿起时水彩橡皮/笔互切；放下但已有水彩笔迹时点橡皮重新进入覆盖层橡皮；空白页保留原生 Ctrl+E 橡皮和回箭头逻辑。
+- 切页（`CurrentPosition` 变化）清空并放下；连续 3 次检测不到放映时清空并隐藏；打开画板时自动放下覆盖层/原生橡皮，关闭画板后保留笔迹并点击穿透。
+- UI：主 dock 笔按钮提示改为「水彩笔」；长按菜单已改为 水彩笔 / 橡皮 / 箭头 / 颜色，并全部走覆盖层或颜色面板。
+- 验证：build 0 警告 0 错误；Core 11 + Ink 19 共 30 项单测通过；`--selftest` 18 项通过（新增覆盖层放下时 `WS_EX_TRANSPARENT` 点击穿透、拿起时接收指针 2 项）；`--hostcheck` 9 项通过（覆盖层状态机：拿起/放下/橡皮/颜色同步）；离屏渲染水彩样张保持通过（渲染器未变）。
+- 注意：开发机无触摸屏、未在真实 WPS/PowerPoint 放映中自动点击测试；覆盖层 Z 序、点击穿透、Stylus/Touch 输入需在一体机上复测（尤其 150% 缩放、四指、笔手混用）。
+- 版本 0.1.5，setup/zip 重新打包。
 
 ## 待办
 

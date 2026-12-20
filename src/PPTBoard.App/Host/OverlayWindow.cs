@@ -40,6 +40,9 @@ public class OverlayWindow : Window
             ? style | NativeMethods.WS_EX_TRANSPARENT
             : style & ~NativeMethods.WS_EX_TRANSPARENT;
         NativeMethods.SetWindowLong(hwnd, NativeMethods.GWL_EXSTYLE, style);
+        NativeMethods.SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+            NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOZORDER |
+            NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_FRAMECHANGED);
     }
 
     public void RaiseTopmost()

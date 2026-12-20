@@ -11,7 +11,7 @@ namespace PPTBoardSetup
 {
     internal static class Program
     {
-        internal const string Version = "0.1.4";
+        internal const string Version = "0.1.5";
 
         [STAThread]
         private static void Main(string[] args)

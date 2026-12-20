@@ -1,10 +1,14 @@
 using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using PPTBoard.App.Board;
 using PPTBoard.App.Boot;
 using PPTBoard.App.Dock;
+using PPTBoard.App.Host;
 using PPTBoard.Core.Geometry;
 using PPTBoard.Core.Models;
 using PPTBoard.Ink;
@@ -13,6 +17,12 @@ namespace PPTBoard.Render;
 
 internal static class Program
 {
+    private const int GWL_EXSTYLE = -20;
+    private const int WS_EX_TRANSPARENT = 0x20;
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
     [STAThread]
     private static void Main(string[] args)
     {
@@ -35,6 +45,14 @@ internal static class Program
 
         var layout = LayoutSpec.Compute(1920, 1080);
         var engine = BuildInk();
+
+        if (args.Length > 0 && args[0] == "--hostcheck")
+        {
+            int failures = RunHostCheck(layout);
+            app.Shutdown();
+            Environment.ExitCode = failures == 0 ? 0 : 1;
+            return;
+        }
 
         if (args.Length > 0 && args[0] == "--selftest")
         {
@@ -155,6 +173,19 @@ internal static class Program
         byte single = Center(two, 60, 80);
         Check("watercolor overlap darkens", overlap + 20 < single);
 
+        // 放映水彩覆盖层：放下笔点击穿透，拿起笔接收指针（只看扩展样式，窗口透明不干扰桌面）。
+        var overlay = new SlideshowInkWindow(layout, new InkEngine()) { Opacity = 0 };
+        overlay.Show();
+        var overlayHwnd = new WindowInteropHelper(overlay).Handle;
+        overlay.SetAnnotating(false);
+        bool clickThrough = (GetWindowLong(overlayHwnd, GWL_EXSTYLE) & WS_EX_TRANSPARENT) != 0;
+        overlay.SetAnnotating(true);
+        bool captures = (GetWindowLong(overlayHwnd, GWL_EXSTYLE) & WS_EX_TRANSPARENT) == 0;
+        overlay.SetAnnotating(false);
+        overlay.Close();
+        Check("slideshow overlay click-through when pen down", clickThrough);
+        Check("slideshow overlay captures when pen up", captures);
+
         Console.WriteLine("SELFTEST " + (failures == 0 ? "PASS" : "FAIL") + " failures=" + failures);
         return failures;
     }
@@ -219,6 +250,61 @@ internal static class Program
         var pixels = new byte[width * height * 4];
         bitmap.CopyPixels(pixels, width * 4, 0);
         return pixels;
+    }
+
+    /// <summary>放映水彩笔状态机离屏自检：不显示 dock，只把覆盖层透明度设为 0 后走拿起/放下/擦除/颜色同步。</summary>
+    private static int RunHostCheck(LayoutSpec layout)
+    {
+        int failures = 0;
+        void Check(string name, bool ok)
+        {
+            Console.WriteLine((ok ? "PASS " : "FAIL ") + name);
+            if (!ok) failures++;
+        }
+
+        var ink = new InkEngine();
+        var bridge = new FakeSlideshowBridge();
+        var host = new SlideshowHost(layout, ink, bridge);
+        host.Start();
+        var type = typeof(SlideshowHost);
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        T Field<T>(string name) => (T)type.GetField(name, flags)!.GetValue(host)!;
+        void Call(string name) => type.GetMethod(name, flags)!.Invoke(host, null);
+
+        var overlay = Field<SlideshowInkWindow>("_slideOverlay");
+        var slideInk = Field<InkEngine>("_slideInk");
+        var dock = Field<MainDockWindow>("_dock");
+        overlay.Opacity = 0;
+
+        Check("host overlay initially hidden", !overlay.IsVisible);
+        Call("ToggleSlideshowPen");
+        Check("host pen activates overlay", overlay.IsVisible && overlay.Annotating);
+        slideInk.PointerDown(1, 10, 10);
+        slideInk.PointerMove(1, 60, 10);
+        slideInk.PointerUp(1);
+        Check("host ink stroke recorded", slideInk.Document.Current.Strokes.Count == 1);
+
+        Call("ToggleSlideshowPen");
+        Check("host pen off keeps strokes and passes clicks", !overlay.Annotating && overlay.IsVisible && slideInk.Document.Current.Strokes.Count == 1);
+
+        Call("ToggleEraser");
+        Check("host eraser enters overlay eraser", overlay.Annotating && slideInk.Tool == InkTool.Eraser);
+        slideInk.PointerDown(2, 30, 10);
+        slideInk.PointerUp(2);
+        Check("host overlay eraser removes stroke", slideInk.Document.Current.Strokes.Count == 0);
+
+        Call("ToggleEraser");
+        Check("host overlay eraser toggles back to pen", slideInk.Tool == InkTool.Pen && overlay.Annotating);
+        Call("ToggleSlideshowPen");
+        Check("host pen off hides empty overlay", !overlay.IsVisible);
+
+        var color = new InkColor(255, 10, 20, 30);
+        type.GetMethod("OnCustomColorChanged", flags)!.Invoke(host, new object[] { color });
+        Check("host color sync to slideshow ink", slideInk.Style.Color == color);
+
+        host.Dispose();
+        Console.WriteLine("HOSTCHECK " + (failures == 0 ? "PASS" : "FAIL") + " failures=" + failures);
+        return failures;
     }
 
     private static void Stroke(InkEngine engine, int pointerId, (int X, int Y)[] points)

@@ -16,6 +16,7 @@ public sealed class SlideshowHost : IDisposable
 {
     private readonly LayoutSpec _layout;
     private readonly InkEngine _ink;
+    private readonly InkEngine _slideInk = new();
     private readonly ISlideshowBridge _bridge;
     private readonly WindowStack _stack = new();
     private readonly DispatcherTimer _showPoll = new() { Interval = TimeSpan.FromMilliseconds(300) };
@@ -31,10 +32,12 @@ public sealed class SlideshowHost : IDisposable
     private PageMenuWindow? _pageMenu;
     private PenOptionsWindow? _penOptions;
     private PopoverCatcher? _popoverCatcher;
+    private SlideshowInkWindow? _slideOverlay;
     private DispatcherTimer? _boardAnim;
     private bool _boardOpen;
-    private bool _nativePenOn;
+    private bool _annotating;
     private bool _nativeEraserOn;
+    private int _lastSlidePosition;
     private bool _lastBridgeAvailable;
     private string? _lastBridgeError;
     private string? _lastBridgeDiagnostics;
@@ -48,6 +51,7 @@ public sealed class SlideshowHost : IDisposable
     {
         _layout = layout;
         _ink = ink;
+        _slideInk.SetStyle(ink.Style);
         _bridge = bridge;
     }
 
@@ -61,17 +65,19 @@ public sealed class SlideshowHost : IDisposable
         _dock.ColorRequested += (_, _) => ToggleColorPanel();
         _dock.PreviousRequested += (_, _) => { if (_bridge.CanNavigate) _bridge.Previous(); };
         _dock.NextRequested += (_, _) => { if (_bridge.CanNavigate) _bridge.Next(); };
-        _dock.PenRequested += (_, _) => ToggleNativePen();
+        _dock.PenRequested += (_, _) => ToggleSlideshowPen();
         _dock.PenMenuRequested += (_, _) => OpenPenMenu();
         _dock.BoardRequested += (_, _) => ToggleBoard();
         _dock.EraserRequested += (_, _) => ToggleEraser();
         _dock.EndShowRequested += (_, _) => { if (_bridge.CanNavigate) _bridge.ExitShow(); };
 
         _dock.SetNavigable(_bridge.CanNavigate);
-        _dock.SetPenSupported(_bridge.NativePenSupported);
+        _dock.SetPenSupported(true);
         _dock.SetColor(_ink.Style.Color);
         _dock.SetBoardActive(false);
 
+        _slideOverlay = new SlideshowInkWindow(_layout, _slideInk);
+        _stack.Add(_slideOverlay);
         _stack.Add(_dock);
 
         _colorPanel = new ColorPanelWindow(_layout);
@@ -191,7 +197,25 @@ public sealed class SlideshowHost : IDisposable
 
         if (running)
         {
-            if (!_wasShowRunning) Log.Info("show started");
+            if (!_wasShowRunning)
+            {
+                Log.Info("show started");
+                _lastSlidePosition = _bridge.CurrentPosition;
+                ResetSlideInk(clear: true);
+            }
+            else
+            {
+                int position = _bridge.CurrentPosition;
+                if (position > 0)
+                {
+                    if (_lastSlidePosition > 0 && position != _lastSlidePosition)
+                    {
+                        Log.Info($"slide changed {_lastSlidePosition} -> {position}, slideshow ink cleared");
+                        ClearSlideAnnotation();
+                    }
+                    _lastSlidePosition = position;
+                }
+            }
             _wasShowRunning = true;
             _notRunningTicks = 0;
         }
@@ -206,6 +230,8 @@ public sealed class SlideshowHost : IDisposable
                 _notRunningTicks = 0;
                 CloseBoard(immediate: true);
                 _ink.Document.ResetAll();
+                ResetSlideInk(clear: true);
+                _lastSlidePosition = 0;
             }
         }
 
@@ -215,15 +241,18 @@ public sealed class SlideshowHost : IDisposable
         {
             bool pptEnabled = !_boardOpen;
             _dock.SetNavigable(pptEnabled && _bridge.CanNavigate);
-            // 画板打开时“笔”仍可用，但只控制白板画笔，不碰放映指针
-            _dock.SetPenSupported(pptEnabled ? _bridge.NativePenSupported : true);
+            // 水彩笔（画板 / 放映覆盖层）不依赖 WPS 原生笔，始终可用
+            _dock.SetPenSupported(true);
             _dock.SetEndEnabled(pptEnabled && _bridge.CanNavigate);
         }
 
-        if (!running && (_nativePenOn || _nativeEraserOn))
+        if (!running && (_annotating || _nativeEraserOn))
         {
-            _nativePenOn = false;
+            if (_nativeEraserOn) _bridge.SetNativePointer(1);
+            _annotating = false;
             _nativeEraserOn = false;
+            _slideInk.CancelActivePointers();
+            _slideOverlay?.SetAnnotating(false);
             _dock?.SetPenActive(false);
             _dock?.SetEraserActive(false);
         }
@@ -263,6 +292,20 @@ public sealed class SlideshowHost : IDisposable
         if (_dock is null || _dock.IsVisible) return;
 
         Log.Info("ShowDock");
+        if (_slideOverlay is not null)
+        {
+            // 拿起笔或已有笔迹时才显示覆盖层；空白且放下笔时完全隐藏，绝不打扰放映点击。
+            bool showOverlay = _annotating || !_slideInk.Document.Current.IsEmpty;
+            if (showOverlay)
+            {
+                if (!_slideOverlay.IsVisible) _slideOverlay.Show();
+                _slideOverlay.SetAnnotating(_annotating);
+            }
+            else if (_slideOverlay.IsVisible)
+            {
+                _slideOverlay.Hide();
+            }
+        }
         _dock.BeginAnimation(Window.OpacityProperty, null);
         _dock.Left = _layout.MainDock.X;
         _dock.Top = _layout.MainDock.Y;
@@ -287,6 +330,15 @@ public sealed class SlideshowHost : IDisposable
 
     private void HideDock()
     {
+        _annotating = false;
+        _slideInk.CancelActivePointers();
+        if (_slideOverlay is not null)
+        {
+            _slideOverlay.SetAnnotating(false);
+            _slideOverlay.Hide();
+        }
+        _dock?.SetPenActive(false);
+        _dock?.SetEraserActive(false);
         CloseBoard(immediate: true);
         if (_dock is null || !_dock.IsVisible) return;
         Log.Info("HideDock");
@@ -326,7 +378,7 @@ public sealed class SlideshowHost : IDisposable
 
     private void ToggleEraser()
     {
-        // 画板开着时控制白板橡皮；画板关着时控制放映原生橡皮，绝不自动打开画板
+        // 画板开着时控制白板橡皮；画板关着时控制放映水彩笔的橡皮
         if (_boardOpen)
         {
             bool erasing = _ink.Tool == InkTool.Eraser;
@@ -334,6 +386,23 @@ public sealed class SlideshowHost : IDisposable
             _dock?.SetEraserActive(!erasing);
             _dock?.SetPenActive(erasing);
             Log.Info("dock eraser -> whiteboard " + (erasing ? "pen" : "eraser"));
+            return;
+        }
+
+        if (_annotating)
+        {
+            bool erasing = _slideInk.Tool == InkTool.Eraser;
+            _slideInk.SetTool(erasing ? InkTool.Pen : InkTool.Eraser);
+            _dock?.SetEraserActive(!erasing);
+            _dock?.SetPenActive(erasing);
+            Log.Info("dock eraser -> slideshow watercolor " + (erasing ? "pen" : "eraser"));
+            return;
+        }
+
+        // 放映上已有水彩笔迹时，橡皮先作用到水彩层；空白页才走原来的 WPS/PowerPoint 原生橡皮
+        if (!_slideInk.Document.Current.IsEmpty)
+        {
+            ActivateSlideInk(InkTool.Eraser);
             return;
         }
 
@@ -351,7 +420,6 @@ public sealed class SlideshowHost : IDisposable
         // WPS 没有橡皮的 PointerType，使用放映快捷键 Ctrl+E（PowerPoint 同理）
         Interop.KeyboardInput.SendEraser();
         _nativeEraserOn = true;
-        _nativePenOn = false;
         _dock?.SetEraserActive(true);
         _dock?.SetPenActive(false);
         Log.Info("dock eraser -> Ctrl+E");
@@ -452,20 +520,16 @@ public sealed class SlideshowHost : IDisposable
         switch (option)
         {
             case "pen":
-                _bridge.SetNativePointer(2);
-                _bridge.SetNativePenColor(_ink.Style.Color);
-                _nativePenOn = true;
-                _dock?.SetPenActive(true);
+                ActivateSlideInk(InkTool.Pen);
                 break;
             case "eraser":
-                _bridge.SetNativePointer(3);
-                _nativePenOn = false;
-                _dock?.SetPenActive(false);
+                ActivateSlideInk(InkTool.Eraser);
                 break;
             case "arrow":
+                DeactivateSlideInk();
                 _bridge.SetNativePointer(1);
-                _nativePenOn = false;
                 _dock?.SetPenActive(false);
+                _dock?.SetEraserActive(false);
                 break;
             case "color":
                 OpenColorPanel(_layout.MainDock);
@@ -473,7 +537,7 @@ public sealed class SlideshowHost : IDisposable
         }
     }
 
-    private void ToggleNativePen()
+    private void ToggleSlideshowPen()
     {
         if (_boardOpen)
         {
@@ -484,16 +548,98 @@ public sealed class SlideshowHost : IDisposable
             return;
         }
 
-        if (!_bridge.NativePenSupported) return;
-        _nativePenOn = !_nativePenOn;
-        _bridge.SetNativePen(_nativePenOn);
-        if (_nativePenOn)
+        if (_annotating)
         {
-            _bridge.SetNativePenColor(_ink.Style.Color);
-            _nativeEraserOn = false;
-            _dock?.SetEraserActive(false);
+            if (_slideInk.Tool == InkTool.Eraser)
+            {
+                _slideInk.SetTool(InkTool.Pen);
+                _dock?.SetPenActive(true);
+                _dock?.SetEraserActive(false);
+                Log.Info("slideshow pen -> watercolor pen");
+            }
+            else
+            {
+                DeactivateSlideInk();
+            }
+            return;
         }
-        _dock?.SetPenActive(_nativePenOn);
+
+        ActivateSlideInk(InkTool.Pen);
+    }
+
+    /// <summary>拿起放映水彩笔覆盖层：按 tool 选择水彩笔/橡皮，并退出原生橡皮状态。</summary>
+    private void ActivateSlideInk(InkTool tool)
+    {
+        if (_boardOpen) return;
+        if (_nativeEraserOn)
+        {
+            _bridge.SetNativePointer(1);
+            _nativeEraserOn = false;
+        }
+
+        _slideInk.SetStyle(_ink.Style);
+        _slideInk.SetTool(tool);
+        _annotating = true;
+        if (_slideOverlay is not null)
+        {
+            if (!_slideOverlay.IsVisible) _slideOverlay.Show();
+            _slideOverlay.SetAnnotating(true);
+        }
+        _stack.BringToFront();
+        bool penTool = tool == InkTool.Pen;
+        _dock?.SetPenActive(penTool);
+        _dock?.SetEraserActive(!penTool);
+        Log.Info($"slideshow watercolor {tool.ToString().ToLowerInvariant()} on");
+    }
+
+    /// <summary>放下水彩笔：覆盖层点击穿透，已有笔迹仍留在当前幻灯片上。</summary>
+    private void DeactivateSlideInk()
+    {
+        _annotating = false;
+        _slideInk.CancelActivePointers();
+        _slideOverlay?.SetAnnotating(false);
+        if (_slideInk.Document.Current.IsEmpty) _slideOverlay?.Hide();
+        _dock?.SetPenActive(false);
+        _dock?.SetEraserActive(false);
+        _stack.BringToFront();
+        Log.Info("slideshow watercolor off");
+    }
+
+    private void ResetSlideInk(bool clear)
+    {
+        _slideInk.CancelActivePointers();
+        _slideInk.SetTool(InkTool.Pen);
+        _slideInk.SetStyle(_ink.Style);
+        if (clear) _slideInk.Document.ResetAll();
+        _annotating = false;
+        if (_nativeEraserOn)
+        {
+            _bridge.SetNativePointer(1);
+            _nativeEraserOn = false;
+        }
+        _slideOverlay?.SetAnnotating(false);
+        if (clear) _slideOverlay?.Hide();
+        _dock?.SetPenActive(false);
+        _dock?.SetEraserActive(false);
+    }
+
+    /// <summary>切页时清掉放映上已画的水彩笔迹并放下笔，避免上一页笔迹盖到新页。</summary>
+    private void ClearSlideAnnotation()
+    {
+        _slideInk.CancelActivePointers();
+        _slideInk.Document.ResetAll();
+        _slideInk.SetTool(InkTool.Pen);
+        _annotating = false;
+        if (_nativeEraserOn)
+        {
+            _bridge.SetNativePointer(1);
+            _nativeEraserOn = false;
+        }
+        _slideOverlay?.SetAnnotating(false);
+        _slideOverlay?.Hide();
+        _dock?.SetPenActive(false);
+        _dock?.SetEraserActive(false);
+        _stack.BringToFront();
     }
 
     private void ToggleColorPanel()
@@ -541,7 +687,7 @@ public sealed class SlideshowHost : IDisposable
         _ink.SetStyle(new PenStyle(color, _ink.Style.Width));
         _penDock?.SelectColor(color);
         _dock?.SetColor(color);
-        if (_nativePenOn) _bridge.SetNativePenColor(color);
+        _slideInk.SetStyle(_ink.Style);
     }
 
     private void OpenBoard()
@@ -599,7 +745,7 @@ public sealed class SlideshowHost : IDisposable
                 _dock?.SetColor(_ink.Style.Color);
                 _dock?.SetEraserActive(false);
                 if (_boardOpen) _dock?.SetPenActive(true);
-                if (_nativePenOn) _bridge.SetNativePenColor(_ink.Style.Color);
+                _slideInk.SetStyle(_ink.Style);
             };
             _penDock.CustomColorRequested += (_, _) =>
             {
@@ -627,12 +773,14 @@ public sealed class SlideshowHost : IDisposable
         _penDock.Show();
         _penDock.RaiseTopmost();
 
-        // 画板打开时先把放映原生笔/橡皮复位，避免两层同时响应
-        if (_nativePenOn || _nativeEraserOn)
+        // 画板打开时先把放映水彩覆盖层/原生橡皮复位，避免两层同时响应
+        if (_annotating || _nativeEraserOn)
         {
             _bridge.SetNativePointer(1);
-            _nativePenOn = false;
+            _annotating = false;
             _nativeEraserOn = false;
+            _slideInk.CancelActivePointers();
+            _slideOverlay?.SetAnnotating(false);
         }
 
         _ink.SetTool(InkTool.Pen);
@@ -674,7 +822,7 @@ public sealed class SlideshowHost : IDisposable
         _dock?.SetEraserActive(false);
         _dock?.SetPenActive(false);
         _dock?.SetNavigable(_bridge.CanNavigate);
-        _dock?.SetPenSupported(_bridge.NativePenSupported);
+        _dock?.SetPenSupported(true);
         _dock?.SetEndEnabled(_bridge.CanNavigate);
         _penDock?.Hide();
         _clearSlider?.Hide();
@@ -712,6 +860,7 @@ public sealed class SlideshowHost : IDisposable
         _pageMenu?.Close();
         _penOptions?.Close();
         _popoverCatcher?.Close();
+        _slideOverlay?.Close();
         _leftMargin?.Close();
         _rightMargin?.Close();
         _dock?.Close();
