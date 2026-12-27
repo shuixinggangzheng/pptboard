@@ -1,105 +1,189 @@
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using System.Text;
 
 namespace PPTBoard.Wps;
 
 internal static class ComInterop
 {
-    [DllImport("ole32.dll", CharSet = CharSet.Unicode)]
-    private static extern int CLSIDFromProgID(string progId, out Guid clsid);
+    internal const int GWL_STYLE = -16;
+    internal const long WS_CAPTION = 0x00C00000L;
+    internal const uint MONITOR_DEFAULTTONEAREST = 2;
 
-    [DllImport("oleaut32.dll")]
-    private static extern int GetActiveObject(ref Guid clsid, IntPtr reserved,
-        [MarshalAs(UnmanagedType.IUnknown)] out object? obj);
+    internal const uint INPUT_KEYBOARD = 1;
+    internal const uint KEYEVENTF_KEYUP = 0x0002;
+    internal const ushort VK_CONTROL = 0x11;
+    internal const ushort VK_E = 0x45;
+    internal const ushort VK_P = 0x50;
 
-    [DllImport("ole32.dll")]
-    private static extern int GetRunningObjectTable(int reserved, out IRunningObjectTable table);
+    internal delegate bool EnumWindowsProc(nint hwnd, nint lParam);
 
-    [DllImport("ole32.dll")]
-    private static extern int CreateBindCtx(int reserved, out IBindCtx context);
-
-    [DllImport("ole32.dll", CharSet = CharSet.Unicode)]
-    private static extern int CreateFileMoniker(string path, out IMoniker moniker);
-
-    public static object? TryGetActiveObject(string progId)
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct RECT
     {
-        try
-        {
-            int hr = CLSIDFromProgID(progId, out var clsid);
-            if (hr != 0) return null;
-            hr = GetActiveObject(ref clsid, IntPtr.Zero, out var obj);
-            return hr == 0 ? obj : null;
-        }
-        catch
-        {
-            return null;
-        }
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+
+        public int Width => Right - Left;
+        public int Height => Bottom - Top;
     }
 
-    /// <summary>找不到 KWPP.Application 时，从 ROT 里找已打开的 pptx 文档 moniker。</summary>
-    public static object? TryGetPresentationFromRot()
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+    internal struct MONITORINFO
     {
-        var list = GetPresentationsFromRot();
-        return list.Count > 0 ? list[0] : null;
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
     }
 
-    /// <summary>ROT 里所有已打开演示文稿的 moniker 对象。</summary>
-    public static List<object> GetPresentationsFromRot()
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct INPUT
     {
-        var result = new List<object>();
-        try
+        public uint Type;
+        public InputUnion Union;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    internal struct InputUnion
+    {
+        [FieldOffset(0)]
+        public KEYBDINPUT Keyboard;
+        [FieldOffset(0)]
+        public MOUSEINPUT Mouse;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct KEYBDINPUT
+    {
+        public ushort Vk;
+        public ushort Scan;
+        public uint Flags;
+        public uint Time;
+        public nuint ExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct MOUSEINPUT
+    {
+        public int Dx;
+        public int Dy;
+        public uint MouseData;
+        public uint Flags;
+        public uint Time;
+        public nuint ExtraInfo;
+    }
+
+    [DllImport("ole32.dll", CharSet = CharSet.Unicode)]
+    internal static extern int CLSIDFromProgID(string lpszProgID, out Guid pclsid);
+
+    [DllImport("oleaut32.dll", PreserveSig = true)]
+    internal static extern int GetActiveObject(ref Guid rclsid, nint pvReserved, [MarshalAs(UnmanagedType.IUnknown)] out object? ppunk);
+
+    [DllImport("ole32.dll")]
+    internal static extern int GetRunningObjectTable(int reserved, out IRunningObjectTable pprot);
+
+    [DllImport("ole32.dll")]
+    internal static extern int CreateBindCtx(int reserved, out IBindCtx ppbc);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, nint lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool IsWindowVisible(nint hWnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool IsIconic(nint hWnd);
+
+    [DllImport("user32.dll")]
+    internal static extern uint GetWindowThreadProcessId(nint hWnd, out uint lpdwProcessId);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetWindowRect(nint hWnd, out RECT lpRect);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern nint GetWindowLongPtr64(nint hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong32(nint hWnd, int nIndex);
+
+    internal static long GetWindowStyle(nint hWnd) =>
+        nint.Size == 8 ? GetWindowLongPtr64(hWnd, GWL_STYLE).ToInt64() : GetWindowLong32(hWnd, GWL_STYLE);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    internal static extern int GetClassName(nint hWnd, StringBuilder lpClassName, int nMaxCount);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    internal static extern int GetWindowText(nint hWnd, StringBuilder lpString, int nMaxCount);
+
+    [DllImport("user32.dll")]
+    internal static extern nint MonitorFromWindow(nint hwnd, uint dwFlags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetMonitorInfo(nint hMonitor, ref MONITORINFO lpmi);
+
+    [DllImport("user32.dll")]
+    internal static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetForegroundWindow(nint hWnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+    internal static string ReadClassName(nint hWnd)
+    {
+        var sb = new StringBuilder(256);
+        int len = GetClassName(hWnd, sb, sb.Capacity);
+        return len > 0 ? sb.ToString(0, len) : string.Empty;
+    }
+
+    internal static string ReadWindowText(nint hWnd)
+    {
+        var sb = new StringBuilder(512);
+        int len = GetWindowText(hWnd, sb, sb.Capacity);
+        return len > 0 ? sb.ToString(0, len) : string.Empty;
+    }
+
+    internal static bool SendCtrlE() => SendCtrlKey(VK_E);
+
+    internal static bool SendCtrlP() => SendCtrlKey(VK_P);
+
+    internal static bool SendCtrlKey(ushort vk)
+    {
+        var inputs = new INPUT[]
         {
-            if (GetRunningObjectTable(0, out var table) != 0) return result;
-            if (CreateBindCtx(0, out var context) != 0) return result;
-
-            table.EnumRunning(out var enumerator);
-            var monikers = new IMoniker[1];
-            IntPtr fetched = IntPtr.Zero;
-
-            while (enumerator.Next(1, monikers, fetched) == 0)
+            new()
             {
-                try
-                {
-                    monikers[0].GetDisplayName(context, null, out string name);
-                    if (!IsPresentationPath(name)) continue;
-
-                    table.GetObject(monikers[0], out object presentation);
-                    if (presentation is not null) result.Add(presentation);
-                }
-                catch
-                {
-                    // 单个 moniker 失败不影响继续找
-                }
+                Type = INPUT_KEYBOARD,
+                Union = new InputUnion { Keyboard = new KEYBDINPUT { Vk = VK_CONTROL } }
+            },
+            new()
+            {
+                Type = INPUT_KEYBOARD,
+                Union = new InputUnion { Keyboard = new KEYBDINPUT { Vk = vk } }
+            },
+            new()
+            {
+                Type = INPUT_KEYBOARD,
+                Union = new InputUnion { Keyboard = new KEYBDINPUT { Vk = vk, Flags = KEYEVENTF_KEYUP } }
+            },
+            new()
+            {
+                Type = INPUT_KEYBOARD,
+                Union = new InputUnion { Keyboard = new KEYBDINPUT { Vk = VK_CONTROL, Flags = KEYEVENTF_KEYUP } }
             }
-        }
-        catch
-        {
-            // ROT 不可用时返回空
-        }
+        };
 
-        return result;
-    }
-
-    public static object? GetByPath(string path)
-    {
-        try
-        {
-            if (GetRunningObjectTable(0, out var table) != 0) return null;
-            if (CreateFileMoniker(path, out var moniker) != 0) return null;
-            table.GetObject(moniker, out object obj);
-            return obj;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private static bool IsPresentationPath(string name)
-    {
-        return name.EndsWith(".pptx", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith(".ppt", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith(".dps", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith(".dpsx", StringComparison.OrdinalIgnoreCase);
+        uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+        return sent == inputs.Length;
     }
 }

@@ -1,13 +1,18 @@
 namespace PPTBoard.Core.Models;
 
-/// <summary>一支笔在落笔瞬间的样子。</summary>
 public readonly record struct PenStyle(InkColor Color, double Width)
 {
-    public const double MinWidth = 1;
-    public const double MaxWidth = 32;
-    public static readonly double[] WidthPresets = [3, 6, 10, 16, 24];
+    public const double MinWidth = 1.0;
+    public const double MaxWidth = 32.0;
 
-    public static readonly PenStyle Default = new(InkColor.Red, 6);
+    public static readonly double[] WidthPresets = [3.0, 6.0, 10.0, 16.0, 24.0];
 
-    public PenStyle Clamp() => this with { Width = Math.Clamp(Width, MinWidth, MaxWidth) };
+    public static readonly PenStyle Default = new(InkColor.Red, 3.0);
+
+    public static double ClampWidth(double width) =>
+        Math.Clamp(width, MinWidth, MaxWidth);
+
+    public PenStyle WithColor(InkColor color) => new(color, Width);
+
+    public PenStyle WithWidth(double width) => new(Color, ClampWidth(width));
 }

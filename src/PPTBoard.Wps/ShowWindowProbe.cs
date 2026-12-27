@@ -1,109 +1,106 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace PPTBoard.Wps;
 
-/// <summary>COM 不可用时的回退：找 wpp.exe / POWERPNT.EXE 的全屏放映窗口。</summary>
+public sealed record ShowWindowMatch(nint Hwnd, uint Pid, string ProcessName, string ClassName, string Title, long Style, int Width, int Height);
+
 public static class ShowWindowProbe
 {
-    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    private static readonly string[] OfficeProcessNames = ["wpp", "POWERPNT"];
 
-    [DllImport("user32.dll")]
-    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+    public static bool IsRunning() => FindSlideshowWindow() != 0;
 
-    [DllImport("user32.dll")]
-    private static extern bool IsWindowVisible(IntPtr hWnd);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
-
-    [DllImport("user32.dll")]
-    private static extern int GetClassName(IntPtr hWnd, StringBuilder text, int maxCount);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int maxCount);
-
-    [DllImport("user32.dll")]
-    private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
-
-    [DllImport("user32.dll")]
-    private static extern int GetWindowLong(IntPtr hWnd, int index);
-
-    private const int GWL_STYLE = -16;
-    private const int WS_CAPTION = 0x00C00000;
-
-    [DllImport("user32.dll")]
-    private static extern int GetSystemMetrics(int index);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct RECT
+    public static nint FindSlideshowWindow()
     {
-        public int Left, Top, Right, Bottom;
+        var match = FindMatches().FirstOrDefault();
+        return match?.Hwnd ?? 0;
     }
 
-    public static bool IsRunning()
+    public static List<ShowWindowMatch> FindMatches()
     {
-        int screenWidth = GetSystemMetrics(0);
-        int screenHeight = GetSystemMetrics(1);
-        bool found = false;
+        var pidMap = CollectOfficePids();
+        if (pidMap.Count == 0)
+            return [];
 
-        // 优先按进程名认 wpp.exe / POWERPNT.EXE 的全屏窗口，避免类名/标题随版本变化
-        var officePids = new HashSet<uint>();
-        foreach (var processName in new[] { "wpp", "POWERPNT" })
+        var matches = new List<ShowWindowMatch>();
+        ComInterop.EnumWindows((hwnd, _) =>
+        {
+            if (!ComInterop.IsWindowVisible(hwnd) || ComInterop.IsIconic(hwnd))
+                return true;
+
+            ComInterop.GetWindowThreadProcessId(hwnd, out uint pid);
+            if (!pidMap.TryGetValue(pid, out string? procName))
+                return true;
+
+            if (!ComInterop.GetWindowRect(hwnd, out var rect))
+                return true;
+
+            if (rect.Width < 320 || rect.Height < 200)
+                return true;
+
+            nint mon = ComInterop.MonitorFromWindow(hwnd, ComInterop.MONITOR_DEFAULTTONEAREST);
+            var mi = new ComInterop.MONITORINFO { cbSize = Marshal.SizeOf<ComInterop.MONITORINFO>() };
+            if (!ComInterop.GetMonitorInfo(mon, ref mi))
+                return true;
+
+            bool coversMonitor = rect.Width >= mi.rcMonitor.Width - 4 && rect.Height >= mi.rcMonitor.Height - 4;
+            if (!coversMonitor)
+                return true;
+
+            long style = ComInterop.GetWindowStyle(hwnd);
+            string cls = ComInterop.ReadClassName(hwnd);
+            string title = ComInterop.ReadWindowText(hwnd);
+
+            bool captionless = (style & ComInterop.WS_CAPTION) == 0;
+            bool isPptShow = string.Equals(cls, "screenClass", StringComparison.OrdinalIgnoreCase);
+            bool isWpsShow = string.Equals(cls, "Qt5QWindowIcon", StringComparison.OrdinalIgnoreCase) &&
+                             (title.StartsWith("WPS Presentation Slide Show", StringComparison.OrdinalIgnoreCase) ||
+                              title.Contains("幻灯片放映", StringComparison.Ordinal) ||
+                              title.Contains("Slide Show", StringComparison.OrdinalIgnoreCase));
+
+            // v0.1.1 tightened rule: maximized edit windows with WS_CAPTION do NOT count as slideshow.
+            if (captionless || isPptShow || isWpsShow)
+            {
+                matches.Add(new ShowWindowMatch(hwnd, pid, procName, cls, title, style, rect.Width, rect.Height));
+            }
+
+            return true;
+        }, 0);
+
+        return matches;
+    }
+
+    public static string DescribeMatches()
+    {
+        var matches = FindMatches();
+        if (matches.Count == 0)
+            return "none";
+
+        return string.Join("; ", matches.Select(m =>
+            $"hwnd={m.Hwnd} proc={m.ProcessName}({m.Pid}) class={m.ClassName} title='{m.Title}' style=0x{m.Style:X} {m.Width}x{m.Height}"));
+    }
+
+    private static Dictionary<uint, string> CollectOfficePids()
+    {
+        var map = new Dictionary<uint, string>();
+        foreach (string name in OfficeProcessNames)
         {
             try
             {
-                foreach (var process in Process.GetProcessesByName(processName))
+                foreach (var p in Process.GetProcessesByName(name))
                 {
-                    officePids.Add((uint)process.Id);
-                    process.Dispose();
+                    using (p)
+                    {
+                        map[(uint)p.Id] = name;
+                    }
                 }
             }
             catch
             {
-                // 进程可能刚好退出
+                // Ignore transient process enumeration failures.
             }
         }
-
-        EnumWindows((hWnd, _) =>
-        {
-            if (!IsWindowVisible(hWnd)) return true;
-
-            GetWindowThreadProcessId(hWnd, out uint pid);
-            bool officeWindow = officePids.Contains(pid);
-
-            var className = new StringBuilder(256);
-            GetClassName(hWnd, className, className.Capacity);
-            string cls = className.ToString();
-
-            var title = new StringBuilder(512);
-            GetWindowText(hWnd, title, title.Capacity);
-            string text = title.ToString();
-
-            bool wpsShow = cls == "Qt5QWindowIcon" && text.StartsWith("WPS Presentation Slide Show", StringComparison.OrdinalIgnoreCase);
-            bool pptShow = cls == "screenClass";
-
-            // 编辑窗口（最大化）也有屏幕大小，但有标题栏；放映窗口是无边框的
-            bool captionless = (GetWindowLong(hWnd, GWL_STYLE) & WS_CAPTION) == 0;
-            bool showWindow = wpsShow || pptShow || (officeWindow && captionless);
-
-            if (!showWindow) return true;
-
-            if (GetWindowRect(hWnd, out var rect))
-            {
-                int width = rect.Right - rect.Left;
-                int height = rect.Bottom - rect.Top;
-                if (width >= screenWidth * 0.9 && height >= screenHeight * 0.9)
-                {
-                    found = true;
-                    return false;
-                }
-            }
-
-            return true;
-        }, IntPtr.Zero);
-
-        return found;
+        return map;
     }
 }

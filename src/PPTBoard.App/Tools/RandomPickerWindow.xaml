@@ -1,0 +1,116 @@
+<host:OverlayWindow x:Class="PPTBoard.App.Tools.RandomPickerWindow"
+                    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:host="clr-namespace:PPTBoard.App.Host"
+                    Width="328" Height="264"
+                    AllowDrop="True"
+                    Title="PPTBoard Random Picker">
+    <host:OverlayWindow.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/PPTBoard;component/Theme/RoundedStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </host:OverlayWindow.Resources>
+    <Border x:Name="Root" Width="328" Height="264" CornerRadius="18"
+            Background="#FAFFFFFF" BorderBrush="#FFDCE2EC" BorderThickness="1" Padding="16,12"
+            AllowDrop="True">
+        <Border.Effect>
+            <DropShadowEffect Color="#000000" Opacity="0.16" BlurRadius="22" ShadowDepth="5" />
+        </Border.Effect>
+        <Grid>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Draggable header: mode tabs + close -->
+                <Grid x:Name="HeaderDrag" Grid.Row="0" Background="Transparent" Margin="0,0,0,8">
+                    <Border CornerRadius="10" Background="#FFF2F4F8" Padding="2" HorizontalAlignment="Left">
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="BtnModeNumber" Height="28" Padding="12,0"
+                                    Style="{StaticResource RoundedCompactButton}"
+                                    Background="#FF1E88E5" BorderThickness="0"
+                                    Foreground="#FFFFFFFF" FontSize="12" FontWeight="SemiBold"
+                                    Content="抽号" Click="OnNumberModeClick" />
+                            <Button x:Name="BtnModeName" Height="28" Padding="12,0"
+                                    Style="{StaticResource RoundedCompactButton}"
+                                    Background="Transparent" BorderThickness="0"
+                                    Foreground="#FF475467" FontSize="12" FontWeight="SemiBold"
+                                    Content="抽姓名" Click="OnNameModeClick" />
+                        </StackPanel>
+                    </Border>
+                    <Button x:Name="BtnClose" Width="30" Height="30" HorizontalAlignment="Right"
+                            Style="{StaticResource CircleSwatchButton}"
+                            Background="#FFF2F4F8" BorderThickness="0"
+                            Foreground="#FF667085" FontSize="14" Content="×" Click="OnCloseClick" />
+                </Grid>
+
+                <!-- Sub-row 1: Number mode range stepper -->
+                <Grid x:Name="NumberControls" Grid.Row="1" Margin="0,0,0,6">
+                    <TextBlock x:Name="RangeLabel" Text="1 ~ 45（剩余 45）" Foreground="#FF667085" FontSize="12" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Width="32" Height="30" Margin="0,0,4,0" Style="{StaticResource RoundedCompactButton}"
+                                Background="#FFF2F4F8" BorderThickness="0" Foreground="#FF475467" FontSize="11" Content="-5" Tag="-5" Click="OnRangeStepClick" />
+                        <Button Width="28" Height="30" Margin="0,0,4,0" Style="{StaticResource RoundedCompactButton}"
+                                Background="#FFF2F4F8" BorderThickness="0" Foreground="#FF475467" FontSize="11" Content="-1" Tag="-1" Click="OnRangeStepClick" />
+                        <Button Width="28" Height="30" Margin="0,0,4,0" Style="{StaticResource RoundedCompactButton}"
+                                Background="#FFEAF2FF" BorderThickness="0" Foreground="#FF1E88E5" FontSize="11" Content="+1" Tag="1" Click="OnRangeStepClick" />
+                        <Button Width="32" Height="30" Style="{StaticResource RoundedCompactButton}"
+                                Background="#FFEAF2FF" BorderThickness="0" Foreground="#FF1E88E5" FontSize="11" Content="+5" Tag="5" Click="OnRangeStepClick" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- Sub-row 2: Name mode roster status + import button -->
+                <Grid x:Name="NameControls" Grid.Row="1" Visibility="Collapsed" Margin="0,0,0,6">
+                    <TextBlock x:Name="RosterLabel" Text="未导入名单（拖入文件即可）" Foreground="#FF667085" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,84,0" />
+                    <Button x:Name="BtnImportRoster" Height="30" Padding="10,0" HorizontalAlignment="Right"
+                            Style="{StaticResource RoundedCompactButton}"
+                            Background="#FFEAF2FF" BorderThickness="0"
+                            Foreground="#FF1E88E5" FontSize="12" FontWeight="SemiBold"
+                            Content="导入名单" ToolTip="支持拖入或选择 .txt / .csv / .xlsx 姓名表" Click="OnImportRosterClick" />
+                </Grid>
+
+                <!-- Big display card -->
+                <Border Grid.Row="2" CornerRadius="14" Background="#FFF2F6FC" Margin="0,2,0,10" Padding="10,4">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <TextBlock x:Name="NumberDisplay" Text="?" Foreground="#FF1E88E5" FontSize="50" FontWeight="Bold"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="SubHintText" Text="支持直接拖入姓名表 (.txt / .csv / .xlsx)"
+                                   Foreground="#FF98A2B3" FontSize="11" HorizontalAlignment="Center" Margin="0,2,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Actions -->
+                <Grid Grid.Row="3">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="BtnPick" Grid.Column="0" Height="38" Margin="0,0,8,0"
+                            Style="{StaticResource RoundedPillButton}"
+                            Background="#FF1E88E5" BorderThickness="0"
+                            Foreground="#FFFFFFFF" FontSize="14" FontWeight="SemiBold"
+                            Content="开始抽号" Click="OnPickClick" />
+                    <Button x:Name="BtnReset" Grid.Column="1" Width="74" Height="38"
+                            Style="{StaticResource RoundedPillButton}"
+                            Background="#FFF2F4F8" BorderBrush="#FFDCE2EC" BorderThickness="1"
+                            Foreground="#FF475467" FontSize="13" FontWeight="SemiBold"
+                            Content="重置" Click="OnResetClick" />
+                </Grid>
+            </Grid>
+
+            <!-- Drag-and-drop highlight overlay -->
+            <Border x:Name="DropOverlay" Visibility="Collapsed" CornerRadius="14"
+                    Background="#E8EFF7FF" BorderBrush="#FF1E88E5" BorderThickness="2">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <TextBlock Text="松开导入姓名表" Foreground="#FF1E88E5" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center" />
+                    <TextBlock Text="支持 .txt / .csv / .xlsx · 自动去重与去家长后缀" Foreground="#FF475467" FontSize="12" HorizontalAlignment="Center" Margin="0,6,0,0" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</host:OverlayWindow>

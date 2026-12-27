@@ -2,59 +2,77 @@
                     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:host="clr-namespace:PPTBoard.App.Host"
-                    Width="666" Height="56">
-    <Border Background="{StaticResource GlassBrush}" BorderBrush="{StaticResource GlassBorderBrush}"
-            BorderThickness="1" CornerRadius="10">
-        <Grid Margin="16,0">
+                    Width="666" Height="56"
+                    Title="PPTBoard Pen Dock">
+    <host:OverlayWindow.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/PPTBoard;component/Theme/RoundedStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </host:OverlayWindow.Resources>
+    <Border x:Name="Root" CornerRadius="18" Background="#E824272C" BorderBrush="#48FFFFFF" BorderThickness="1" Padding="14,0">
+        <Grid>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="333"/>
-                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
+            <!-- Color presets: Red, Blue, Black + Custom -->
             <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button x:Name="Preset0" Style="{StaticResource PenColorButtonStyle}" Click="OnPresetClick" Tag="0">
-                    <Ellipse Width="24" Height="24" Fill="#FFE53935" Stroke="#55FFFFFF" StrokeThickness="1"/>
+                <Button x:Name="SwatchRed" Width="36" Height="36" Margin="0,0,6,0"
+                        Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderThickness="2" BorderBrush="#FFFFFFFF" Click="OnRedClick" ToolTip="红色">
+                    <Ellipse Width="20" Height="20" Fill="#FFE53935" />
                 </Button>
-                <Button x:Name="Preset1" Style="{StaticResource PenColorButtonStyle}" Margin="8,0,0,0" Click="OnPresetClick" Tag="1">
-                    <Ellipse Width="24" Height="24" Fill="#FF1E88E5" Stroke="#55FFFFFF" StrokeThickness="1"/>
+                <Button x:Name="SwatchBlue" Width="36" Height="36" Margin="0,0,6,0"
+                        Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderThickness="2" BorderBrush="Transparent" Click="OnBlueClick" ToolTip="蓝色">
+                    <Ellipse Width="20" Height="20" Fill="#FF1E88E5" />
                 </Button>
-                <Button x:Name="Preset2" Style="{StaticResource PenColorButtonStyle}" Margin="8,0,0,0" Click="OnPresetClick" Tag="2">
-                    <Ellipse Width="24" Height="24" Fill="#FF000000" Stroke="#55FFFFFF" StrokeThickness="1"/>
+                <Button x:Name="SwatchBlack" Width="36" Height="36" Margin="0,0,8,0"
+                        Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderThickness="2" BorderBrush="Transparent" Click="OnBlackClick" ToolTip="黑色">
+                    <Ellipse Width="20" Height="20" Fill="#FF000000" Stroke="#88FFFFFF" StrokeThickness="1" />
                 </Button>
-                <Button x:Name="CustomButton" Style="{StaticResource PenColorButtonStyle}" Margin="8,0,0,0" Click="OnCustomClick" ToolTip="自定义颜色">
-                    <Ellipse Width="24" Height="24" Stroke="#55FFFFFF" StrokeThickness="1">
-                        <Ellipse.Fill>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                <GradientStop Color="#FFE53935" Offset="0"/>
-                                <GradientStop Color="#FFFDD835" Offset="0.25"/>
-                                <GradientStop Color="#FF43A047" Offset="0.5"/>
-                                <GradientStop Color="#FF1E88E5" Offset="0.75"/>
-                                <GradientStop Color="#FF8E24AA" Offset="1"/>
-                            </LinearGradientBrush>
-                        </Ellipse.Fill>
-                    </Ellipse>
-                </Button>
+                <Button x:Name="BtnCustomColor" Width="44" Height="34"
+                        Style="{StaticResource RoundedCompactButton}"
+                        Background="#33FFFFFF" BorderBrush="#66FFFFFF" BorderThickness="1" Foreground="#FFF5F6F8" Content="调色" FontSize="11" Click="OnCustomColorClick" ToolTip="打开色盘" />
             </StackPanel>
 
-            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <Button x:Name="Width0" Style="{StaticResource PenWidthButtonStyle}" Click="OnWidthPresetClick" Tag="3">
-                    <Ellipse Width="4" Height="4" Fill="{StaticResource IconBrush}"/>
+            <Rectangle Grid.Column="1" Width="1" Height="28" Fill="#44FFFFFF" Margin="14,0" VerticalAlignment="Center" />
+
+            <!-- Width presets: 3, 6, 10, 16, 24 + continuous slider 1..32 -->
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="W3" Width="36" Height="36" Margin="0,0,6,0"
+                        Style="{StaticResource CircleSwatchButton}"
+                        Background="#33FFFFFF" BorderBrush="#FFFFFFFF" BorderThickness="1.5" Tag="3" Click="OnWidthPresetClick" ToolTip="3px">
+                    <Ellipse Width="5" Height="5" Fill="#FFF5F6F8" />
                 </Button>
-                <Button x:Name="Width1" Style="{StaticResource PenWidthButtonStyle}" Margin="4,0,0,0" Click="OnWidthPresetClick" Tag="6">
-                    <Ellipse Width="8" Height="8" Fill="{StaticResource IconBrush}"/>
+                <Button x:Name="W6" Width="36" Height="36" Margin="0,0,6,0"
+                        Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="1.5" Tag="6" Click="OnWidthPresetClick" ToolTip="6px">
+                    <Ellipse Width="8" Height="8" Fill="#FFF5F6F8" />
                 </Button>
-                <Button x:Name="Width2" Style="{StaticResource PenWidthButtonStyle}" Margin="4,0,0,0" Click="OnWidthPresetClick" Tag="10">
-                    <Ellipse Width="12" Height="12" Fill="{StaticResource IconBrush}"/>
+                <Button x:Name="W10" Width="36" Height="36" Margin="0,0,6,0"
+                        Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="1.5" Tag="10" Click="OnWidthPresetClick" ToolTip="10px">
+                    <Ellipse Width="12" Height="12" Fill="#FFF5F6F8" />
                 </Button>
-                <Button x:Name="Width3" Style="{StaticResource PenWidthButtonStyle}" Margin="4,0,0,0" Click="OnWidthPresetClick" Tag="16">
-                    <Ellipse Width="16" Height="16" Fill="{StaticResource IconBrush}"/>
+                <Button x:Name="W16" Width="36" Height="36" Margin="0,0,6,0"
+                        Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="1.5" Tag="16" Click="OnWidthPresetClick" ToolTip="16px">
+                    <Ellipse Width="16" Height="16" Fill="#FFF5F6F8" />
                 </Button>
-                <Button x:Name="Width4" Style="{StaticResource PenWidthButtonStyle}" Margin="4,0,0,0" Click="OnWidthPresetClick" Tag="24">
-                    <Ellipse Width="20" Height="20" Fill="{StaticResource IconBrush}"/>
+                <Button x:Name="W24" Width="36" Height="36" Margin="0,0,10,0"
+                        Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="1.5" Tag="24" Click="OnWidthPresetClick" ToolTip="24px">
+                    <Ellipse Width="20" Height="20" Fill="#FFF5F6F8" />
                 </Button>
-                <Slider x:Name="WidthSlider" Style="{StaticResource DarkSliderStyle}" Width="100" Margin="10,0,0,0"
-                        Minimum="1" Maximum="32" SmallChange="1" LargeChange="2" Value="6"
-                        VerticalAlignment="Center" ValueChanged="OnWidthSliderChanged"/>
+                <Slider x:Name="WidthSlider" Width="154" Height="34" Minimum="1" Maximum="32" Value="3"
+                        VerticalAlignment="Center" VerticalContentAlignment="Center" ValueChanged="OnWidthSliderChanged" />
+                <TextBlock x:Name="WidthLabel" Text="3" Width="28" TextAlignment="Right" Foreground="#FFE6E8EC" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0" />
             </StackPanel>
         </Grid>
     </Border>

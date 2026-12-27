@@ -1,41 +1,51 @@
-# PPTBoard 目标机自检（只读，不弹窗）
-$ErrorActionPreference = 'Continue'
+param(
+    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA "PPTBoard")
+)
 
-Write-Host "=== PPTBoard 环境自检 ==="
-Write-Host ("OS: " + (Get-CimInstance Win32_OperatingSystem).Caption + " " + [Environment]::OSVersion.Version)
-Write-Host ("Arch: " + $env:PROCESSOR_ARCHITECTURE)
+$ErrorActionPreference = "Continue"
+Write-Host "=== PPTBoard Read-Only Target Verification ==="
+Write-Host "InstallDir: $InstallDir"
+Write-Host "Exists: $(Test-Path $InstallDir)"
 
-$wps = Get-Process wpp -ErrorAction SilentlyContinue
-$ppt = Get-Process POWERPNT -ErrorAction SilentlyContinue
-Write-Host ("wpp.exe: " + [bool]$wps + "   POWERPNT.EXE: " + [bool]$ppt)
-
-$installDir = Join-Path $env:LOCALAPPDATA 'PPTBoard'
-Write-Host ("Install dir: " + $installDir + " exists=" + (Test-Path $installDir))
-Write-Host ("PPTBoard.exe: " + (Test-Path (Join-Path $installDir 'PPTBoard.exe')))
-Write-Host ("Watcher.exe: " + (Test-Path (Join-Path $installDir 'PPTBoardWatcher.exe')))
-
-$run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).PPTBoardWatcher
-Write-Host ("HKCU Run: " + $run)
-
-$watcher = Get-Process PPTBoardWatcher -ErrorAction SilentlyContinue
-$overlay = Get-Process PPTBoard -ErrorAction SilentlyContinue
-Write-Host ("Watcher process: " + [bool]$watcher + "   Overlay process: " + [bool]$overlay)
-
-$logs = Join-Path $installDir 'logs'
-if (Test-Path $logs) {
-    Write-Host "--- recent logs ---"
-    Get-ChildItem $logs -Filter *.log | Sort-Object LastWriteTime -Descending | Select-Object -First 2 | ForEach-Object {
-        Write-Host ("[" + $_.Name + "]")
-        Get-Content $_.FullName -Tail 8
+if (Test-Path $InstallDir) {
+    $cultures = Get-ChildItem -Path $InstallDir -Directory | Where-Object { $_.Name -ne "logs" } | Select-Object -ExpandProperty Name
+    Write-Host "Culture/Subdirs: $($cultures -join ', ')"
+    foreach ($f in @("PPTBoard.exe", "PPTBoardWatcher.exe", "uninstall.exe")) {
+        $p = Join-Path $InstallDir $f
+        Write-Host "  $f : $(Test-Path $p)"
     }
-} else {
-    Write-Host "No logs yet."
 }
 
-Write-Host ""
-Write-Host "验收提示："
-Write-Host "1. 打开一个 .pptx（WPS 或 PowerPoint），按 F5 放映。"
-Write-Host "2. 底部应出现 dock；点画板按钮应拉下白板。"
-Write-Host "3. 在画板上写一笔，测撤销、橡皮、滑动清空、页面菜单。"
-Write-Host "4. 点结束放映，确认 dock 消失、WPS/PowerPoint 仍在。"
-Write-Host "5. 关掉 WPS/PowerPoint，确认浮层进程退出。"
+$appReg = Get-ItemProperty -Path "HKCU:\Software\PPTBoard" -ErrorAction SilentlyContinue
+Write-Host "HKCU\Software\PPTBoard : Version=$($appReg.Version) InstallDir=$($appReg.InstallDir)"
+$runReg = Get-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "PPTBoardWatcher" -ErrorAction SilentlyContinue
+Write-Host "HKCU Run PPTBoardWatcher : $($runReg.PPTBoardWatcher)"
+$unReg = Get-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PPTBoard" -ErrorAction SilentlyContinue
+Write-Host "HKCU Uninstall DisplayVersion : $($unReg.DisplayVersion)"
+
+$procs = Get-Process -Name "PPTBoardWatcher", "PPTBoard", "wpp", "POWERPNT" -ErrorAction SilentlyContinue
+Write-Host "Processes:"
+foreach ($p in $procs) {
+    Write-Host "  $($p.Name) PID=$($p.Id) SessionId=$($p.SessionId)"
+}
+
+$watcherExe = Join-Path $InstallDir "PPTBoardWatcher.exe"
+if (Test-Path $watcherExe) {
+    Write-Host "Running PPTBoardWatcher.exe /verify:"
+    & $watcherExe /verify | Write-Host
+}
+
+$dpi = (Get-ItemProperty -Path "HKCU:\Control Panel\Desktop\WindowMetrics" -Name "AppliedDPI" -ErrorAction SilentlyContinue).AppliedDPI
+Write-Host "AppliedDPI: $dpi"
+
+Add-Type -TypeDefinition @"
+using System.Runtime.InteropServices;
+public static class DMetrics {
+    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int nIndex);
+}
+"@ -ErrorAction SilentlyContinue
+try {
+    Write-Host "SM_DIGITIZER=$([DMetrics]::GetSystemMetrics(94)) SM_MAXIMUMTOUCHES=$([DMetrics]::GetSystemMetrics(95))"
+} catch {}
+
+Write-Host "=== Verify Complete ==="

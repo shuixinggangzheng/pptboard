@@ -2,29 +2,45 @@
                     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:host="clr-namespace:PPTBoard.App.Host"
-                    Width="320">
-    <Border Background="{StaticResource GlassPanelBrush}" BorderBrush="{StaticResource GlassBorderBrush}"
-            BorderThickness="1" CornerRadius="12">
-        <Grid Margin="0">
+                    Width="320" Height="720"
+                    Title="PPTBoard Page Menu">
+    <host:OverlayWindow.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/PPTBoard;component/Theme/RoundedStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </host:OverlayWindow.Resources>
+    <Border x:Name="Root" CornerRadius="16,0,0,16" Background="#F424272C" BorderBrush="#48FFFFFF" BorderThickness="1,0,0,0" Padding="12">
+        <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="52"/>
-                <RowDefinition Height="*"/>
-                <RowDefinition Height="52"/>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <Grid Grid.Row="0" Margin="16,0">
-                <TextBlock Text="页面" Foreground="{StaticResource IconBrush}" FontSize="15" FontWeight="SemiBold"
-                           VerticalAlignment="Center"/>
-                <Button x:Name="NewPageButton" Content="＋ 新建页" Style="{StaticResource DockButtonStyle}"
-                        Width="92" Height="32" HorizontalAlignment="Right" Click="OnNewPageClick"/>
+            <!-- Header -->
+            <Grid Grid.Row="0" Margin="0,0,0,12">
+                <TextBlock Text="白板页面" Foreground="#FFF5F6F8" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button x:Name="BtnClose" Width="64" Height="32" HorizontalAlignment="Right"
+                        Style="{StaticResource RoundedPillButton}"
+                        Background="#33FFFFFF" BorderThickness="0" Foreground="#FFF5F6F8" Content="收起" Click="OnCloseClick" />
             </Grid>
 
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <WrapPanel x:Name="ItemsPanel" Orientation="Horizontal" Margin="8,0"/>
+            <!-- 2-column thumbnail grid -->
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
+                <UniformGrid x:Name="ThumbGrid" Columns="2" VerticalAlignment="Top" />
             </ScrollViewer>
 
-            <Button Grid.Row="2" Content="收起" Style="{StaticResource DockButtonStyle}" Width="92" Height="32"
-                    HorizontalAlignment="Center" Click="OnCollapseClick"/>
+            <!-- Footer actions -->
+            <StackPanel Grid.Row="2" Margin="0,12,0,0">
+                <Button x:Name="BtnAddPage" Height="40" Margin="0,0,0,8"
+                        Style="{StaticResource RoundedPillButton}"
+                        Background="#FF1E88E5" BorderThickness="0" Foreground="#FFFFFFFF" FontSize="14" Content="+ 新建页面" Click="OnAddPageClick" />
+                <Button x:Name="BtnDeletePage" Height="40"
+                        Style="{StaticResource RoundedPillButton}"
+                        Background="#33FF6B6B" BorderBrush="#88FF6B6B" BorderThickness="1" Foreground="#FFFFB3B3" FontSize="14" Content="删除当前页" Click="OnDeletePageClick" />
+            </StackPanel>
         </Grid>
     </Border>
 </host:OverlayWindow>

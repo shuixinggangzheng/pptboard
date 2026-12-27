@@ -1,66 +1,51 @@
 # PPTBoard
 
-WPS 演示 / Microsoft PowerPoint 的放映浮层：底部半透明 dock + 可翻页白色画板，支持多点触控**水彩笔**书写（半透明湿边、叠色加深、笔触平滑）、整笔橡皮、撤销、滑动清空、页面缩略图；放映时也可拿起水彩笔直接在幻灯片上批注（原生笔已改为透明水彩笔覆盖层）。C 监听器在检测到 wpp.exe 或 POWERPNT.EXE 时拉起浮层，可注册表开机自启。
-
-## 状态
-
-功能开发基本完成，正在做真机验收。进度见 STATUS.md，规格见 SPEC.md，WPS COM 实测见 probe/REPORT.md。
+WPS 演示 / Microsoft PowerPoint 放映浮层白板（v1.0.0）。在幻灯片放映时于底部浮出希沃风格 8 键圆角控制 dock，支持原生水彩笔（`Ctrl+P`）、希沃白板 5 浅色卡片式 `画笔设置`、课堂小工具（`⋯`：图形绘制、时分秒滚轮计时器 + 自研倒计时蜂鸣、随机抽号/拖入姓名表点名 + WinTTS 朗读）、白色触控画板多点书写、精细胶囊擦除、撤销、滑动清空、页面缩略图管理、离线手写算式求解（Pix2Text-ONNX + WpfMath LaTeX 排版与一键转公式）及放映翻页控制。默认画笔颜色为**红色**（`#FFE53935`），默认最小档粗细 `3px`。
 
 ## 环境
 
-- Windows 10 x64（目标：1080p 教学一体机，多点触控）
-- WPS 演示（wpp.exe）或 Microsoft PowerPoint（POWERPNT.EXE）
-- 自包含发布，目标机不需要 .NET 运行时
+- Windows 10 x64（目标：1920×1080 触控教学一体机，100%/125%/150% DPI）
+- WPS 演示（`wpp.exe`）或 Microsoft PowerPoint（`POWERPNT.EXE`）
+- 自包含 `win-x64` 发布（仅保留 `zh-Hans;en` 资源），目标机无需安装 .NET 运行时
 
 ## 目录
 
-    src/PPTBoard.Core   布局公式、主题常量、接口契约（无 WPF）
-    src/PPTBoard.Ink    笔迹模型、多指引擎、撤销（无 WPF）
-    src/PPTBoard.Wps    WPS / PowerPoint COM 与 ROT 兜底（无 WPF）
-    src/PPTBoard.App    WPF 浮层窗口
-    src/watcher         C 监听器
-    tools/PPTBoard.Render  离屏渲染（不弹窗）
-    tools/verify.ps1       目标机只读自检
-    tests/              单元测试（30 项）
+    src/PPTBoard.Core      布局公式、颜色数学、主题常量、接口契约（无 WPF）
+    src/PPTBoard.Ink       笔迹模型、多指引擎、整笔擦除、撤销、页面管理（无 WPF）
+    src/PPTBoard.Wps       WPS / PowerPoint COM 桥、ROT 回退与窗口探测（无 WPF）
+    src/PPTBoard.App       WPF 浮层（Plan A Stylus/Touch/Mouse 白板输入）
+    src/watcher            纯 Win32 C 监听器（轮询 wpp.exe / POWERPNT.EXE）
+    tools/PPTBoard.Render  离屏渲染、`--selftest` 与 `--com` 探测
+    tools/verify.ps1       目标机只读自检脚本
+    installer/             Setup.cs（主安装器）、Uninstall.cs、setup.nsi（备用）
+    tests/                 xunit 单元测试
 
 ## 构建与打包
 
-    pwsh build/build.ps1
+    powershell -ExecutionPolicy Bypass -File build/build.ps1
 
-产物：artifacts/PPTBoard-0.1.5-win-x64.zip
+产物：
+- `artifacts/PPTBoard-1.0.0-win-x64.zip`
+- `artifacts/PPTBoard-1.0.0-setup.exe`
 
 ## 安装
 
-推荐用 setup 安装包：
+双击运行 `PPTBoard-1.0.0-setup.exe`（无需管理员权限，安装至 `%LOCALAPPDATA%\PPTBoard`，自动写入 HKCU 开机自启与卸载项并启动监听器）。
 
-    PPTBoard-0.1.5-setup.exe
+静默安装：`PPTBoard-1.0.0-setup.exe /S`
 
-双击后按提示安装到 `%LOCALAPPDATA%\PPTBoard`（无需管理员），会自动写开机自启并启动监听器；卸载在“设置 → 应用 → PPTBoard”。
-
-也可以解压 zip 后运行 install.bat（绿色方式）。
-
-## 构建 setup
-
-当前 setup 由 installer/Setup.cs（.NET Framework 4.x WinForms，内嵌 payload.zip）编译：
-
-    # 1) 把 artifacts/PPTBoard 0.1.5 应用 + uninstall.exe 打成 payload.zip
-    # 2) 用 Framework csc 编译（/target:winexe /resource:payload.zip,payload.zip）
-    # 输出 artifacts/PPTBoard-0.1.5-setup.exe
-
-旧版 installer/setup.nsi 保留作 NSIS 备用。
-
-## 不打扰桌面的验证
+## 验证
 
     dotnet test PPTBoard.slnx
     dotnet run --project tools/PPTBoard.Render -- artifacts/render
-    dotnet run --project tools/PPTBoard.Render -- --hostcheck
+    dotnet run --project tools/PPTBoard.Render -- --selftest
     dotnet run --project tools/PPTBoard.Render -- --com
     artifacts\PPTBoard\PPTBoardWatcher.exe /verify
 
-## 仓库
+## 仓库与暂存
 
 - GitHub：https://github.com/shuixinggangzheng/pptboard
-- 发布包：F:\PPTBoard\dist\PPTBoard-0.1.5-win-x64.zip（暂存，验收后定版）
+- 暂存：`F:\PPTBoard\dist\PPTBoard-1.0.0-setup.exe`、`F:\PPTBoard\dist\PPTBoard-1.0.0-win-x64.zip`
 
 ## 许可证
 

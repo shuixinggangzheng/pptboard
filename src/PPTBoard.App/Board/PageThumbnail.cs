@@ -1,31 +1,37 @@
 using System.Windows;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
+using PPTBoard.Core.Layout;
 using PPTBoard.Ink;
 
 namespace PPTBoard.App.Board;
 
-/// <summary>把一页白板笔迹渲染成缩略图（与窗口无关，纯 DrawingVisual）。</summary>
-public static class PageThumbnail
+public sealed class PageThumbnail : FrameworkElement
 {
-    public static BitmapSource Render(InkPage page, double sourceWidth, double sourceHeight, int pixelWidth = 264, int pixelHeight = 148)
+    public InkPage? Page { get; set; }
+    public double SourceWidth { get; set; } = LayoutSpec.BaselineWidth - 2 * LayoutSpec.BaselineBoardMarginX;
+    public double SourceHeight { get; set; } = LayoutSpec.BaselineHeight - LayoutSpec.BoardBottomMargin - LayoutSpec.GrayBarHeight;
+
+    protected override void OnRender(DrawingContext dc)
     {
-        var visual = new DrawingVisual();
-        using (var dc = visual.RenderOpen())
-        {
-            dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, pixelWidth, pixelHeight));
-            if (sourceWidth <= 0 || sourceHeight <= 0) { }
+        base.OnRender(dc);
+        double w = ActualWidth > 0 ? ActualWidth : Width;
+        double h = ActualHeight > 0 ? ActualHeight : Height;
+        if (w <= 0 || h <= 0)
+            return;
 
-            double scale = Math.Min(pixelWidth / Math.Max(1, sourceWidth), pixelHeight / Math.Max(1, sourceHeight));
-            dc.PushTransform(new ScaleTransform(scale, scale));
-            foreach (var stroke in page.Strokes)
-                WatercolorPainter.Draw(dc, stroke);
-            dc.Pop();
-        }
+        dc.DrawRectangle(Brushes.White, new Pen(new SolidColorBrush(Color.FromRgb(0xD0, 0xD4, 0xDC)), 1.0), new Rect(0, 0, w, h));
+        if (Page is null || Page.Strokes.Count == 0 || SourceWidth <= 0 || SourceHeight <= 0)
+            return;
 
-        var bitmap = new RenderTargetBitmap(pixelWidth, pixelHeight, 96, 96, PixelFormats.Pbgra32);
-        bitmap.Render(visual);
-        bitmap.Freeze();
-        return bitmap;
+        double sx = w / SourceWidth;
+        double sy = h / SourceHeight;
+        double scale = Math.Min(sx, sy);
+
+        dc.PushClip(new RectangleGeometry(new Rect(1, 1, Math.Max(0, w - 2), Math.Max(0, h - 2))));
+        dc.PushTransform(new ScaleTransform(scale, scale));
+        foreach (var stroke in Page.Strokes)
+            InkLayer.DrawStroke(dc, stroke);
+        dc.Pop();
+        dc.Pop();
     }
 }

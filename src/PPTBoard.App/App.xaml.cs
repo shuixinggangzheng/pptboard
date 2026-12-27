@@ -1,155 +1,77 @@
-using System.Threading;
 using System.Windows;
-using PPTBoard.App.Boot;
-using PPTBoard.App.Dock;
 using PPTBoard.App.Host;
-using PPTBoard.Core.Geometry;
-using PPTBoard.Ink;
+using PPTBoard.Core.Bridges;
+using PPTBoard.Core.Layout;
+using PPTBoard.Wps;
 
 namespace PPTBoard.App;
 
 public partial class App : Application
 {
-    private Mutex? _singleInstance;
+    private const string SingleInstanceMutexName = @"Local\PPTBoardOverlaySingleInstance";
+    private Mutex? _instanceMutex;
     private SlideshowHost? _host;
 
-    protected override void OnStartup(StartupEventArgs e)
+    protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
-        // 没有放映时不创建任何窗口，也不显示 loading；显式控制退出
-        ShutdownMode = ShutdownMode.OnExplicitShutdown;
-
-        _singleInstance = new Mutex(true, @"Local\PPTBoard.App.SingleInstance", out bool created);
-        if (!created)
+        _instanceMutex = new Mutex(true, SingleInstanceMutexName, out bool createdNew);
+        if (!createdNew)
         {
-            Shutdown();
+            AppLog.Warn("overlay already running, exiting duplicate instance");
+            Shutdown(0);
             return;
         }
 
-        DispatcherUnhandledException += (_, args) =>
+        DispatcherUnhandledException += (_, ex) =>
         {
-            Log.Error(args.Exception.ToString());
-            args.Handled = true;
+            AppLog.Error("unhandled UI exception", ex.Exception);
+            ex.Handled = true;
         };
 
-        AppDomain.CurrentDomain.UnhandledException += (_, args) => Log.Error("domain: " + args.ExceptionObject);
-        TaskScheduler.UnobservedTaskException += (_, args) => Log.Error("task: " + args.Exception);
+        bool debugShow = e.Args.Any(a => string.Equals(a, "--debug-show", StringComparison.OrdinalIgnoreCase));
+        bool fakeShow = string.Equals(Environment.GetEnvironmentVariable("PPTBOARD_DEBUG_FAKE_SHOW"), "1", StringComparison.Ordinal);
+        AppLog.DebugShow = debugShow;
 
-        Log.Info("OnStartup begin");
+        ISlideshowBridge bridge = fakeShow ? new FakeSlideshowBridge() : new ComSlideshowBridge();
+        bridge.Refresh();
 
-        var screen = Interop.NativeMethods.GetPrimaryScreenDip();
-        Log.Info($"screen dip={screen.Width}x{screen.Height} dpi={Interop.NativeMethods.GetDpiForSystem()} system={SystemParameters.PrimaryScreenWidth}x{SystemParameters.PrimaryScreenHeight}");
-        var layout = LayoutSpec.Compute(screen.Width, screen.Height);
-        Log.Info($"layout screen={layout.ScreenWidth}x{layout.ScreenHeight} debug={Log.DebugShow} dock={layout.MainDock}");
+        // v0.1.1: show loading / windows ONLY if a slideshow is genuinely running at startup.
+        bool showNow = debugShow || fakeShow || bridge.IsShowRunning || ShowWindowProbe.IsRunning();
+        AppLog.Info($"startup v1.0.0 debugShow={debugShow} fakeShow={fakeShow} showNow={showNow} diag={bridge.Diagnostics}");
 
-        var ink = new InkEngine();
-        var bridge = Environment.GetEnvironmentVariable("PPTBOARD_DEBUG_FAKE_SHOW") == "1"
-            ? (PPTBoard.Core.Contracts.ISlideshowBridge)new FakeSlideshowBridge()
-            : new PPTBoard.Wps.WpsBridge();
-        _host = new SlideshowHost(layout, ink, bridge);
+        if (showNow)
+            await BootAsync(bridge, fakeShow);
+        else
+            await BootWithoutLoaderAsync(bridge, fakeShow);
+    }
 
-        bool fakeShow = Environment.GetEnvironmentVariable("PPTBOARD_DEBUG_FAKE_SHOW") == "1";
-        bool showNow = Log.DebugShow || fakeShow || bridge.IsShowRunning || PPTBoard.Wps.ShowWindowProbe.IsRunning();
-        Log.Info($"startup show active={showNow}");
-
-        if (!showNow)
-        {
-            Log.Info("no show at startup; boot without loader");
-            _ = BootWithoutLoaderAsync();
-            return;
-        }
-
-        var loader = new LoadingWindow(layout);
-        Log.Info("loader created, showing");
+    private async Task BootAsync(ISlideshowBridge bridge, bool fakeShow)
+    {
+        var loader = new LoadingWindow();
+        var m = LayoutSpec.Compute(SystemParameters.PrimaryScreenWidth, SystemParameters.PrimaryScreenHeight);
+        loader.ApplyRect(m.LoadingRect);
         loader.Show();
-        Log.Info("loader shown");
-        _ = BootAsync(loader);
+
+        await Task.Yield();
+        _host = new SlideshowHost(bridge, useWindowProbe: !fakeShow);
+        _host.Start(initialShowVisible: true);
+        loader.Close();
     }
 
-    private async Task BootAsync(LoadingWindow loader)
+    private async Task BootWithoutLoaderAsync(ISlideshowBridge bridge, bool fakeShow)
     {
-        try
-        {
-            Log.Info("boot start");
-            var init = _host!.InitializeAsync();
-            Log.Info("init task created");
-            await loader.RingTo95Async();
-            Log.Info("ring done");
-
-            bool ok;
-            try
-            {
-                ok = await init.WaitAsync(TimeSpan.FromSeconds(3));
-            }
-            catch
-            {
-                ok = false;
-            }
-
-            Log.Info($"init result={ok}");
-            await loader.CompleteAsync(ok);
-            Log.Info("loader animation done");
-            loader.Close();
-            Log.Info("loader closed");
-
-            if (ok)
-            {
-                _host.Start();
-                Log.Info("host started");
-            }
-            else
-            {
-                Log.Info("bridge init failed, exiting");
-                Shutdown();
-            }
-        }
-        catch (Exception ex)
-        {
-            Log.Error("boot: " + ex);
-            Shutdown();
-        }
-    }
-
-    private async Task BootWithoutLoaderAsync()
-    {
-        try
-        {
-            Log.Info("boot start (no loader)");
-            var init = _host!.InitializeAsync();
-            bool ok;
-            try
-            {
-                ok = await init.WaitAsync(TimeSpan.FromSeconds(3));
-            }
-            catch
-            {
-                ok = false;
-            }
-
-            Log.Info($"init result={ok} (no loader)");
-            if (ok)
-            {
-                _host.Start();
-                Log.Info("host started (no loader)");
-            }
-            else
-            {
-                Log.Info("bridge init failed, exiting");
-                Shutdown();
-            }
-        }
-        catch (Exception ex)
-        {
-            Log.Error("boot-no-loader: " + ex);
-            Shutdown();
-        }
+        await Task.Yield();
+        _host = new SlideshowHost(bridge, useWindowProbe: !fakeShow);
+        _host.Start(initialShowVisible: false);
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
         _host?.Dispose();
-        _singleInstance?.Dispose();
+        _instanceMutex?.ReleaseMutex();
+        _instanceMutex?.Dispose();
         base.OnExit(e);
     }
 }

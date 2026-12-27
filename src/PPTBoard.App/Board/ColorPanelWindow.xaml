@@ -1,0 +1,152 @@
+<host:OverlayWindow x:Class="PPTBoard.App.Board.ColorPanelWindow"
+                    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:host="clr-namespace:PPTBoard.App.Host"
+                    xmlns:local="clr-namespace:PPTBoard.App.Board"
+                    Width="340" Height="328"
+                    Title="PPTBoard Color Panel">
+    <host:OverlayWindow.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/PPTBoard;component/Theme/RoundedStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </host:OverlayWindow.Resources>
+    <Border x:Name="Root" Width="340" CornerRadius="18"
+            Background="#FAFFFFFF" BorderBrush="#FFDCE2EC" BorderThickness="1" Padding="18,12">
+        <Border.Effect>
+            <DropShadowEffect Color="#000000" Opacity="0.14" BlurRadius="20" ShadowDepth="4" />
+        </Border.Effect>
+        <StackPanel>
+            <!-- Header: Seewo pen title + live stroke preview badge -->
+            <Grid Margin="0,0,0,8">
+                <TextBlock Text="画笔设置" Foreground="#FF22262E" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Border Height="26" CornerRadius="13" Background="#FFF2F4F8" BorderBrush="#FFE1E6EF" BorderThickness="1"
+                        Padding="10,0" HorizontalAlignment="Right">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="22" Height="16" VerticalAlignment="Center" Margin="0,0,6,0">
+                            <Ellipse x:Name="PreviewDot" Width="6" Height="6" Fill="#FFE53935" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock x:Name="PreviewWidthText" Text="3px" Foreground="#FF475467" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- Section 1: Stroke thickness (Seewo 5 dot presets + slider) -->
+            <TextBlock Text="粗细" Foreground="#FF667085" FontSize="12" Margin="2,0,0,4" />
+            <UniformGrid Columns="5" Margin="0,0,0,6">
+                <Button x:Name="W3" Width="36" Height="36" HorizontalAlignment="Center" Style="{StaticResource CircleSwatchButton}"
+                        Background="#181E88E5" BorderBrush="#FF1E88E5" BorderThickness="1.5" Tag="3" Click="OnWidthPresetClick" ToolTip="3px">
+                    <Ellipse Width="5" Height="5" Fill="#FF22262E" />
+                </Button>
+                <Button x:Name="W6" Width="36" Height="36" HorizontalAlignment="Center" Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="1.5" Tag="6" Click="OnWidthPresetClick" ToolTip="6px">
+                    <Ellipse Width="8" Height="8" Fill="#FF22262E" />
+                </Button>
+                <Button x:Name="W10" Width="36" Height="36" HorizontalAlignment="Center" Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="1.5" Tag="10" Click="OnWidthPresetClick" ToolTip="10px">
+                    <Ellipse Width="12" Height="12" Fill="#FF22262E" />
+                </Button>
+                <Button x:Name="W16" Width="36" Height="36" HorizontalAlignment="Center" Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="1.5" Tag="16" Click="OnWidthPresetClick" ToolTip="16px">
+                    <Ellipse Width="16" Height="16" Fill="#FF22262E" />
+                </Button>
+                <Button x:Name="W24" Width="36" Height="36" HorizontalAlignment="Center" Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="1.5" Tag="24" Click="OnWidthPresetClick" ToolTip="24px">
+                    <Ellipse Width="20" Height="20" Fill="#FF22262E" />
+                </Button>
+            </UniformGrid>
+            <Border Height="28" CornerRadius="10" Background="#FFF2F4F8" Padding="10,0" Margin="0,0,0,8">
+                <Slider x:Name="WidthSlider" Minimum="1" Maximum="32" Value="3"
+                        VerticalAlignment="Center" VerticalContentAlignment="Center" ValueChanged="OnWidthSliderChanged" />
+            </Border>
+
+            <Border Height="1" Background="#FFEEF1F6" Margin="0,0,0,8" />
+
+            <!-- Section 2: Seewo 2x6 Classic Teaching Color Grid -->
+            <TextBlock Text="颜色" Foreground="#FF667085" FontSize="12" Margin="2,0,0,4" />
+            <UniformGrid x:Name="ColorGrid" Columns="6" Margin="0,0,0,8">
+                <Button x:Name="BtnRed" Width="38" Height="38" Margin="2" Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderBrush="#FFE53935" BorderThickness="2" Tag="#FFE53935" Click="OnPresetColorClick" ToolTip="红色">
+                    <Ellipse Width="24" Height="24" Fill="#FFE53935" />
+                </Button>
+                <Button x:Name="BtnOrange" Width="38" Height="38" Margin="2" Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="2" Tag="#FFFF7043" Click="OnPresetColorClick" ToolTip="橙色">
+                    <Ellipse Width="24" Height="24" Fill="#FFFF7043" />
+                </Button>
+                <Button x:Name="BtnYellow" Width="38" Height="38" Margin="2" Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="2" Tag="#FFFBC02D" Click="OnPresetColorClick" ToolTip="黄色">
+                    <Ellipse Width="24" Height="24" Fill="#FFFBC02D" />
+                </Button>
+                <Button x:Name="BtnGreen" Width="38" Height="38" Margin="2" Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="2" Tag="#FF43A047" Click="OnPresetColorClick" ToolTip="绿色">
+                    <Ellipse Width="24" Height="24" Fill="#FF43A047" />
+                </Button>
+                <Button x:Name="BtnBlue" Width="38" Height="38" Margin="2" Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="2" Tag="#FF1E88E5" Click="OnPresetColorClick" ToolTip="希沃蓝">
+                    <Ellipse Width="24" Height="24" Fill="#FF1E88E5" />
+                </Button>
+                <Button x:Name="BtnPurple" Width="38" Height="38" Margin="2" Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="2" Tag="#FF8E24AA" Click="OnPresetColorClick" ToolTip="紫色">
+                    <Ellipse Width="24" Height="24" Fill="#FF8E24AA" />
+                </Button>
+
+                <Button x:Name="BtnBlack" Width="38" Height="38" Margin="2" Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="2" Tag="#FF000000" Click="OnPresetColorClick" ToolTip="黑色">
+                    <Ellipse Width="24" Height="24" Fill="#FF1C1E21" />
+                </Button>
+                <Button x:Name="BtnSlate" Width="38" Height="38" Margin="2" Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="2" Tag="#FF5F6368" Click="OnPresetColorClick" ToolTip="深灰">
+                    <Ellipse Width="24" Height="24" Fill="#FF5F6368" />
+                </Button>
+                <Button x:Name="BtnPink" Width="38" Height="38" Margin="2" Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="2" Tag="#FFE91E63" Click="OnPresetColorClick" ToolTip="粉红">
+                    <Ellipse Width="24" Height="24" Fill="#FFE91E63" />
+                </Button>
+                <Button x:Name="BtnCyan" Width="38" Height="38" Margin="2" Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="2" Tag="#FF00ACC1" Click="OnPresetColorClick" ToolTip="青色">
+                    <Ellipse Width="24" Height="24" Fill="#FF00ACC1" />
+                </Button>
+                <Button x:Name="BtnBrown" Width="38" Height="38" Margin="2" Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="2" Tag="#FF795548" Click="OnPresetColorClick" ToolTip="棕色">
+                    <Ellipse Width="24" Height="24" Fill="#FF795548" />
+                </Button>
+                <Button x:Name="BtnWhite" Width="38" Height="38" Margin="2" Style="{StaticResource CircleSwatchButton}"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="2" Tag="#FFFFFFFF" Click="OnPresetColorClick" ToolTip="白色">
+                    <Ellipse Width="24" Height="24" Fill="#FFFFFFFF" Stroke="#FFCBD2DF" StrokeThickness="1.2" />
+                </Button>
+            </UniformGrid>
+
+            <!-- Collapsible custom HSVA toggle -->
+            <Button x:Name="BtnMoreColors" Height="32"
+                    Style="{StaticResource RoundedCompactButton}"
+                    Background="#FFF2F4F8" BorderBrush="#FFE1E6EF" BorderThickness="1"
+                    Foreground="#FF475467" FontSize="12" FontWeight="SemiBold"
+                    Content="更多颜色 ▾" Click="OnToggleMoreColors" />
+
+            <!-- Collapsible HSVA wheel + Brightness + Opacity -->
+            <StackPanel x:Name="CustomColorSection" Visibility="Collapsed" Margin="0,10,0,0">
+                <Border Height="1" Background="#FFEEF1F6" Margin="0,0,0,10" />
+                <local:HueWheel x:Name="Wheel" Width="124" Height="124" HorizontalAlignment="Center" Margin="0,0,0,8" />
+
+                <Grid Margin="0,0,0,2">
+                    <TextBlock Text="明度" Foreground="#FF667085" FontSize="12" />
+                    <TextBlock x:Name="BrightnessValue" Text="90%" Foreground="#FF475467" FontSize="12" HorizontalAlignment="Right" />
+                </Grid>
+                <Border Height="28" CornerRadius="9" Background="#FFF2F4F8" Padding="10,0" Margin="0,0,0,8">
+                    <Slider x:Name="BrightnessSlider" Minimum="0" Maximum="100" Value="90"
+                            VerticalAlignment="Center" VerticalContentAlignment="Center" ValueChanged="OnSliderChanged" />
+                </Border>
+
+                <Grid Margin="0,0,0,2">
+                    <TextBlock Text="不透明度" Foreground="#FF667085" FontSize="12" />
+                    <TextBlock x:Name="OpacityValue" Text="100%" Foreground="#FF475467" FontSize="12" HorizontalAlignment="Right" />
+                </Grid>
+                <Border Height="28" CornerRadius="9" Background="#FFF2F4F8" Padding="10,0">
+                    <Slider x:Name="OpacitySlider" Minimum="0" Maximum="100" Value="100"
+                            VerticalAlignment="Center" VerticalContentAlignment="Center" ValueChanged="OnSliderChanged" />
+                </Border>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</host:OverlayWindow>

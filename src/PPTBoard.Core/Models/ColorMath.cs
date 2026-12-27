@@ -2,52 +2,71 @@ namespace PPTBoard.Core.Models;
 
 public static class ColorMath
 {
-    /// <summary>RGB → HSV。H 为 0–360，S/V 为 0–1。</summary>
     public static (double H, double S, double V) RgbToHsv(byte r, byte g, byte b)
     {
-        double rf = r / 255.0, gf = g / 255.0, bf = b / 255.0;
-        double max = Math.Max(rf, Math.Max(gf, bf));
-        double min = Math.Min(rf, Math.Min(gf, bf));
+        double rd = r / 255.0;
+        double gd = g / 255.0;
+        double bd = b / 255.0;
+
+        double max = Math.Max(rd, Math.Max(gd, bd));
+        double min = Math.Min(rd, Math.Min(gd, bd));
         double delta = max - min;
 
-        double h = 0;
+        double h = 0.0;
         if (delta > 1e-9)
         {
-            if (max == rf) h = 60 * (((gf - bf) / delta) % 6);
-            else if (max == gf) h = 60 * (((bf - rf) / delta) + 2);
-            else h = 60 * (((rf - gf) / delta) + 4);
-        }
-        if (h < 0) h += 360;
+            if (max == rd)
+                h = 60.0 * (((gd - bd) / delta) % 6.0);
+            else if (max == gd)
+                h = 60.0 * (((bd - rd) / delta) + 2.0);
+            else
+                h = 60.0 * (((rd - gd) / delta) + 4.0);
 
-        double s = max <= 1e-9 ? 0 : delta / max;
-        return (h, s, max);
+            if (h < 0.0)
+                h += 360.0;
+        }
+
+        double s = max <= 1e-9 ? 0.0 : delta / max;
+        double v = max;
+        return (h, s, v);
     }
 
-    /// <summary>HSV → ARGB。</summary>
-    public static InkColor HsvToRgb(double h, double s, double v, byte alpha = 255)
+    public static (byte R, byte G, byte B) HsvToRgb(double h, double s, double v)
     {
-        h = ((h % 360) + 360) % 360;
-        s = Math.Clamp(s, 0, 1);
-        v = Math.Clamp(v, 0, 1);
+        h %= 360.0;
+        if (h < 0.0)
+            h += 360.0;
+        s = Math.Clamp(s, 0.0, 1.0);
+        v = Math.Clamp(v, 0.0, 1.0);
 
         double c = v * s;
-        double x = c * (1 - Math.Abs((h / 60) % 2 - 1));
+        double x = c * (1.0 - Math.Abs(((h / 60.0) % 2.0) - 1.0));
         double m = v - c;
 
-        (double r, double g, double b) = h switch
-        {
-            < 60 => (c, x, 0.0),
-            < 120 => (x, c, 0.0),
-            < 180 => (0.0, c, x),
-            < 240 => (0.0, x, c),
-            < 300 => (x, 0.0, c),
-            _ => (c, 0.0, x)
-        };
+        double r1, g1, b1;
+        if (h < 60.0) { r1 = c; g1 = x; b1 = 0; }
+        else if (h < 120.0) { r1 = x; g1 = c; b1 = 0; }
+        else if (h < 180.0) { r1 = 0; g1 = c; b1 = x; }
+        else if (h < 240.0) { r1 = 0; g1 = x; b1 = c; }
+        else if (h < 300.0) { r1 = x; g1 = 0; b1 = c; }
+        else { r1 = c; g1 = 0; b1 = x; }
 
-        return new InkColor(
-            alpha,
-            (byte)Math.Round((r + m) * 255),
-            (byte)Math.Round((g + m) * 255),
-            (byte)Math.Round((b + m) * 255));
+        byte r = (byte)Math.Clamp((int)Math.Round((r1 + m) * 255.0), 0, 255);
+        byte g = (byte)Math.Clamp((int)Math.Round((g1 + m) * 255.0), 0, 255);
+        byte b = (byte)Math.Clamp((int)Math.Round((b1 + m) * 255.0), 0, 255);
+        return (r, g, b);
+    }
+
+    public static InkColor FromHsva(double h, double s, double v, double alpha)
+    {
+        var (r, g, b) = HsvToRgb(h, s, v);
+        byte a = (byte)Math.Clamp((int)Math.Round(Math.Clamp(alpha, 0.0, 1.0) * 255.0), 0, 255);
+        return new InkColor(a, r, g, b);
+    }
+
+    public static (double H, double S, double V, double A) ToHsva(InkColor c)
+    {
+        var (h, s, v) = RgbToHsv(c.R, c.G, c.B);
+        return (h, s, v, c.A / 255.0);
     }
 }

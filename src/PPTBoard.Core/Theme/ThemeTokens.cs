@@ -1,34 +1,32 @@
+using PPTBoard.Core.Models;
+
 namespace PPTBoard.Core.Theme;
 
-/// <summary>视觉常量，ARGB（0xAARRGGBB）。与 WPF 无关。</summary>
 public static class ThemeTokens
 {
-    // 深色玻璃，58% 不透明
-    public const uint GlassBackground = 0x9412141A;
-    public const uint GlassBorder = 0x24FFFFFF;
-    public const uint IconPrimary = 0xEBFFFFFF;
-    public const uint IconMuted = 0x8CFFFFFF;
+    public static readonly InkColor DockBackground = new(0xCC, 0x1E, 0x20, 0x24);
+    public static readonly InkColor DockBorder = new(0x40, 0xFF, 0xFF, 0xFF);
+    public static readonly InkColor PanelBackground = new(0xF0, 0x24, 0x27, 0x2C);
+    public static readonly InkColor PanelBorder = new(0x48, 0xFF, 0xFF, 0xFF);
+    public static readonly InkColor BoardBackground = InkColor.White;
+    public static readonly InkColor GrayBarBackground = new(0xFF, 0xF0, 0xF1, 0xF3);
+    public static readonly InkColor GrayBarBorder = new(0xFF, 0xD6, 0xD8, 0xDC);
+    public static readonly InkColor AccentRed = InkColor.Red;
+    public static readonly InkColor AccentBlue = InkColor.Blue;
+    public static readonly InkColor TextPrimary = new(0xFF, 0xF5, 0xF6, 0xF8);
+    public static readonly InkColor TextDark = new(0xFF, 0x22, 0x24, 0x28);
+    public static readonly InkColor TextMuted = new(0xFF, 0xA8, 0xAE, 0xB8);
 
-    public const uint Board = 0xFFFFFFFF;
-    public const uint GrayBar = 0xFFECECF0;
-    public const uint GrayIcon = 0xFF3A3F4B;
-    public const uint PageBoxBackground = 0xEBFFFFFF;
+    public const double DockCornerRadius = 12.0;
+    public const double PanelCornerRadius = 14.0;
+    public const double BoardCornerRadius = 0.0;
 
-    public const uint Accent = 0xFF2F7CF6;
-    public const uint Success = 0xFF34C759;
-    public const uint Danger = 0xFFE5484D;
-
-    public const double CornerRadius = 10;
-    public const double IconSize = 20;
-    public const double DockButtonSize = 40;
-    public const double DockButtonGap = 4;
-    public const double DockPadding = 14;
-
-    public static readonly TimeSpan BoardSlideIn = TimeSpan.FromMilliseconds(260);
-    public static readonly TimeSpan BoardSlideOut = TimeSpan.FromMilliseconds(220);
-    public static readonly TimeSpan DockFade = TimeSpan.FromMilliseconds(180);
-    public static readonly TimeSpan MenuSlide = TimeSpan.FromMilliseconds(220);
-    public static readonly TimeSpan PressScale = TimeSpan.FromMilliseconds(120);
-    public static readonly TimeSpan LoadingRing = TimeSpan.FromMilliseconds(900);
-    public static readonly TimeSpan LoadingCheck = TimeSpan.FromMilliseconds(300);
+    public const int BoardSlideInMs = 260;
+    public const int BoardSlideOutMs = 220;
+    public const int DockFadeMs = 180;
+    public const int LongPressMs = 500;
+    public const int PollIntervalMs = 300;
+    public const int ShowExitDebounceTicks = 3;
+    public const int MaxUndoSteps = 100;
+    public const int MaxWatcherRestarts = 3;
 }

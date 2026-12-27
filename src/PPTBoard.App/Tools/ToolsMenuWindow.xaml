@@ -1,0 +1,78 @@
+<host:OverlayWindow x:Class="PPTBoard.App.Tools.ToolsMenuWindow"
+                    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:host="clr-namespace:PPTBoard.App.Host"
+                    Width="296" Height="128"
+                    Title="PPTBoard Tools Menu">
+    <host:OverlayWindow.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/PPTBoard;component/Theme/RoundedStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </host:OverlayWindow.Resources>
+    <Border x:Name="Root" Width="296" Height="128" CornerRadius="18"
+            Background="#FAFFFFFF" BorderBrush="#FFDCE2EC" BorderThickness="1" Padding="14,10">
+        <Border.Effect>
+            <DropShadowEffect Color="#000000" Opacity="0.14" BlurRadius="20" ShadowDepth="4" />
+        </Border.Effect>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <TextBlock Grid.Row="0" Text="小工具" Foreground="#FF22262E" FontSize="13" FontWeight="SemiBold" Margin="4,0,0,6" />
+
+            <UniformGrid Grid.Row="1" Columns="3" Rows="1">
+                <!-- 1: Shape Drawing -->
+                <Button x:Name="BtnShapes" Margin="4,2" Style="{StaticResource RoundedPillButton}"
+                        Background="#FFF7F9FC" BorderBrush="#FFE6EBF2" BorderThickness="1"
+                        Click="OnShapesClick" ToolTip="在白板上绘制直线、箭头、矩形、椭圆、三角形、坐标系">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Border Width="38" Height="38" CornerRadius="12" Background="#FFE8F3FF" Margin="0,0,0,5">
+                            <Canvas Width="22" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Rectangle Canvas.Left="2" Canvas.Top="9" Width="10" Height="10" RadiusX="1.5" RadiusY="1.5"
+                                           Stroke="#FF1E88E5" StrokeThickness="1.8" />
+                                <Ellipse Canvas.Left="10" Canvas.Top="2" Width="10" Height="10"
+                                         Stroke="#FF1E88E5" StrokeThickness="1.8" />
+                            </Canvas>
+                        </Border>
+                        <TextBlock Text="图形绘制" Foreground="#FF22262E" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+
+                <!-- 2: Timer -->
+                <Button x:Name="BtnTimer" Margin="4,2" Style="{StaticResource RoundedPillButton}"
+                        Background="#FFF7F9FC" BorderBrush="#FFE6EBF2" BorderThickness="1"
+                        Click="OnTimerClick" ToolTip="课堂倒计时 / 正计时">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Border Width="38" Height="38" CornerRadius="12" Background="#FFFFF3E6" Margin="0,0,0,5">
+                            <Path Data="M 11,4 A 7,7 0 1 0 11,18 A 7,7 0 1 0 11,4 Z M 8,1.5 L 14,1.5 M 11,7.5 L 11,11.2 L 13.8,12.8"
+                                  Stroke="#FFF57C00" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                  Width="22" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock Text="计时器" Foreground="#FF22262E" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+
+                <!-- 3: Random Picker -->
+                <Button x:Name="BtnRandomPicker" Margin="4,2" Style="{StaticResource RoundedPillButton}"
+                        Background="#FFF7F9FC" BorderBrush="#FFE6EBF2" BorderThickness="1"
+                        Click="OnRandomPickerClick" ToolTip="课堂随机抽号 / 姓名点名">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Border Width="38" Height="38" CornerRadius="12" Background="#FFE8F7EE" Margin="0,0,0,5">
+                            <Grid Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Rectangle Stroke="#FF2E7D32" StrokeThickness="1.8" RadiusX="4" RadiusY="4" />
+                                <Ellipse Width="3" Height="3" Fill="#FF2E7D32" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4,4,0,0" />
+                                <Ellipse Width="3" Height="3" Fill="#FF2E7D32" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <Ellipse Width="3" Height="3" Fill="#FF2E7D32" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,4,4" />
+                            </Grid>
+                        </Border>
+                        <TextBlock Text="随机抽号" Foreground="#FF22262E" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+            </UniformGrid>
+        </Grid>
+    </Border>
+</host:OverlayWindow>

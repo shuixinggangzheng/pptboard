@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
@@ -7,313 +8,349 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace PPTBoardSetup
+internal static class SetupProgram
 {
-    internal static class Program
+    private const string ProductName = "PPTBoard";
+    private const string Version = "1.0.0";
+    private const string Publisher = "PPTBoard Contributors";
+    private const string AppRegKey = @"Software\PPTBoard";
+    private const string RunRegKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string UninstallRegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\PPTBoard";
+    private const string WatcherExitEvent = @"Local\PPTBoardWatcherExitEvent";
+    private const string OverlayExitEvent = @"Local\PPTBoardOverlayExitEvent";
+
+    private static string LogPath
     {
-        internal const string Version = "0.1.5";
+        get { return Path.Combine(Path.GetTempPath(), "PPTBoardSetup.log"); }
+    }
 
-        [STAThread]
-        private static void Main(string[] args)
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        bool silent = false;
+        string customDir = null;
+
+        for (int i = 0; i < args.Length; i++)
         {
-            bool silent = false;
-            foreach (string a in args)
+            string a = args[i];
+            if (string.Equals(a, "/S", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a, "-s", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a, "/silent", StringComparison.OrdinalIgnoreCase))
             {
-                if (a.Equals("/S", StringComparison.OrdinalIgnoreCase) ||
-                    a.Equals("--silent", StringComparison.OrdinalIgnoreCase))
-                    silent = true;
+                silent = true;
             }
-
-            Log("setup start silent=" + silent);
-            string target = DefaultTarget();
-
-            if (silent)
+            else if (a.StartsWith("/D=", StringComparison.OrdinalIgnoreCase))
             {
-                try
-                {
-                    Install(target, null);
-                }
-                catch (Exception ex)
-                {
-                    Log("silent failed: " + ex);
-                    Environment.ExitCode = 1;
-                }
-                return;
+                customDir = a.Substring(3).Trim('"');
             }
-
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new SetupForm(target));
         }
 
-        internal static string DefaultTarget()
+        string installDir = string.IsNullOrWhiteSpace(customDir)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PPTBoard")
+            : customDir;
+
+        if (silent)
         {
             try
             {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\PPTBoard"))
+                Install(installDir, null);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Log("FATAL: " + ex);
+                return 1;
+            }
+        }
+
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        Application.Run(new SetupForm(installDir));
+        return 0;
+    }
+
+    internal static void Log(string message)
+    {
+        try
+        {
+            string line = string.Format("{0:yyyy-MM-dd HH:mm:ss.fff} {1}{2}", DateTime.Now, message, Environment.NewLine);
+            File.AppendAllText(LogPath, line);
+        }
+        catch { }
+    }
+
+    internal static void Install(string installDir, Action<string> progress)
+    {
+        Action<string> report = msg =>
+        {
+            Log(msg);
+            if (progress != null) progress(msg);
+        };
+
+        report("Starting PPTBoard " + Version + " setup -> " + installDir);
+
+        report("Stopping existing PPTBoard processes (if any)...");
+        StopExistingProcesses();
+
+        Directory.CreateDirectory(installDir);
+
+        string tempZip = Path.Combine(Path.GetTempPath(), "pptboard_payload_" + Guid.NewGuid().ToString("N") + ".zip");
+        string tempExtract = Path.Combine(Path.GetTempPath(), "pptboard_extract_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            report("Extracting embedded payload...");
+            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
+            {
+                if (stream == null)
+                    throw new InvalidOperationException("Embedded resource 'payload.zip' not found.");
+                using (var fs = File.Create(tempZip))
                 {
-                    if (key != null)
+                    stream.CopyTo(fs);
+                }
+            }
+
+            ZipFile.ExtractToDirectory(tempZip, tempExtract);
+
+            string appSrc = Path.Combine(tempExtract, "app");
+            if (!Directory.Exists(appSrc))
+                throw new InvalidOperationException("Payload missing 'app' directory.");
+
+            report("Copying files to " + installDir + "...");
+            CopyDirectoryOverwrite(appSrc, installDir);
+
+            string uninstallSrc = Path.Combine(tempExtract, "uninstall.exe");
+            if (File.Exists(uninstallSrc))
+                File.Copy(uninstallSrc, Path.Combine(installDir, "uninstall.exe"), true);
+
+            string installPs1Src = Path.Combine(tempExtract, "install.ps1");
+            if (File.Exists(installPs1Src))
+                File.Copy(installPs1Src, Path.Combine(installDir, "install.ps1"), true);
+        }
+        finally
+        {
+            try { if (File.Exists(tempZip)) File.Delete(tempZip); } catch { }
+            try { if (Directory.Exists(tempExtract)) Directory.Delete(tempExtract, true); } catch { }
+        }
+
+        // Remove stale satellite language directories left over by older versions.
+        string[] allowedDirs = { "zh-Hans", "en", "Assets", "runtimes" };
+        foreach (string dir in Directory.GetDirectories(installDir))
+        {
+            string name = Path.GetFileName(dir);
+            if (string.Equals(name, "logs", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            bool keep = false;
+            foreach (string ok in allowedDirs)
+            {
+                if (string.Equals(name, ok, StringComparison.OrdinalIgnoreCase))
+                {
+                    keep = true;
+                    break;
+                }
+            }
+            if (!keep)
+            {
+                try { Directory.Delete(dir, true); Log("Removed stale folder: " + name); } catch { }
+            }
+        }
+
+        string watcherExe = Path.Combine(installDir, "PPTBoardWatcher.exe");
+        string uninstallExe = Path.Combine(installDir, "uninstall.exe");
+
+        report("Writing HKCU registry entries...");
+        using (var appKey = Registry.CurrentUser.CreateSubKey(AppRegKey))
+        {
+            appKey.SetValue("InstallDir", installDir);
+            appKey.SetValue("Version", Version);
+        }
+
+        using (var runKey = Registry.CurrentUser.CreateSubKey(RunRegKey))
+        {
+            runKey.SetValue("PPTBoardWatcher", "\"" + watcherExe + "\"");
+        }
+
+        using (var unKey = Registry.CurrentUser.CreateSubKey(UninstallRegKey))
+        {
+            unKey.SetValue("DisplayName", ProductName);
+            unKey.SetValue("DisplayVersion", Version);
+            unKey.SetValue("Publisher", Publisher);
+            unKey.SetValue("InstallLocation", installDir);
+            unKey.SetValue("UninstallString", "\"" + uninstallExe + "\"");
+            unKey.SetValue("QuietUninstallString", "\"" + uninstallExe + "\" /S");
+            unKey.SetValue("NoModify", 1, RegistryValueKind.DWord);
+            unKey.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+        }
+
+        if (File.Exists(watcherExe))
+        {
+            report("Starting PPTBoardWatcher.exe...");
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = watcherExe,
+                WorkingDirectory = installDir,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+        }
+
+        report("PPTBoard " + Version + " installed successfully.");
+    }
+
+    private static void StopExistingProcesses()
+    {
+        SignalEvent(WatcherExitEvent);
+        SignalEvent(OverlayExitEvent);
+        Thread.Sleep(600);
+
+        foreach (string name in new[] { "PPTBoardWatcher", "PPTBoard" })
+        {
+            try
+            {
+                foreach (var p in Process.GetProcessesByName(name))
+                {
+                    using (p)
                     {
-                        string value = key.GetValue("InstallDir") as string;
-                        if (!string.IsNullOrEmpty(value)) return value;
+                        try
+                        {
+                            if (!p.WaitForExit(1500))
+                                p.Kill();
+                            p.WaitForExit(1000);
+                        }
+                        catch { }
                     }
                 }
-            }
-            catch { }
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PPTBoard");
-        }
-
-        internal static void Install(string target, Action<string> progress)
-        {
-            if (string.IsNullOrEmpty(target)) throw new ArgumentException("安装目录为空");
-            target = Path.GetFullPath(target);
-            Log("install target=" + target);
-
-            Report(progress, "正在停止旧进程...");
-            Kill("PPTBoard");
-            Kill("PPTBoardWatcher");
-            Thread.Sleep(800);
-
-            string temp = Path.Combine(Path.GetTempPath(), "PPTBoardSetup_" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(temp);
-            try
-            {
-                Report(progress, "正在解压安装文件...");
-                string zipPath = Path.Combine(temp, "payload.zip");
-                using (Stream input = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
-                {
-                    if (input == null) throw new InvalidOperationException("安装资源缺失");
-                    using (FileStream output = File.Create(zipPath)) input.CopyTo(output);
-                }
-
-                string expanded = Path.Combine(temp, "expanded");
-                ZipFile.ExtractToDirectory(zipPath, expanded);
-
-                Report(progress, "正在复制到 " + target);
-                Directory.CreateDirectory(target);
-                CopyDirectory(Path.Combine(expanded, "app"), target);
-                File.Copy(Path.Combine(expanded, "uninstall.exe"), Path.Combine(target, "uninstall.exe"), true);
-
-                Report(progress, "正在写入注册表...");
-                WriteRegistry(target);
-
-                Report(progress, "正在启动监听器...");
-                string watcher = Path.Combine(target, "PPTBoardWatcher.exe");
-                if (File.Exists(watcher))
-                {
-                    ProcessStartInfo psi = new ProcessStartInfo(watcher);
-                    psi.UseShellExecute = true;
-                    psi.WindowStyle = ProcessWindowStyle.Hidden;
-                    Process.Start(psi);
-                }
-
-                Log("install done " + target);
-            }
-            finally
-            {
-                try { Directory.Delete(temp, true); } catch { }
-            }
-        }
-
-        private static void WriteRegistry(string target)
-        {
-            using (RegistryKey app = Registry.CurrentUser.CreateSubKey(@"Software\PPTBoard"))
-                app.SetValue("InstallDir", target);
-
-            using (RegistryKey run = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
-                run.SetValue("PPTBoardWatcher", "\"" + Path.Combine(target, "PPTBoardWatcher.exe") + "\"");
-
-            using (RegistryKey un = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\PPTBoard"))
-            {
-                un.SetValue("DisplayName", "PPTBoard");
-                un.SetValue("DisplayVersion", Version);
-                un.SetValue("Publisher", "shuixinggangzheng");
-                un.SetValue("DisplayIcon", Path.Combine(target, "PPTBoard.exe"));
-                un.SetValue("InstallLocation", target);
-                un.SetValue("UninstallString", "\"" + Path.Combine(target, "uninstall.exe") + "\"");
-                un.SetValue("QuietUninstallString", "\"" + Path.Combine(target, "uninstall.exe") + "\" /S");
-                un.SetValue("NoModify", 1, RegistryValueKind.DWord);
-                un.SetValue("NoRepair", 1, RegistryValueKind.DWord);
-            }
-        }
-
-        private static void CopyDirectory(string source, string target)
-        {
-            Directory.CreateDirectory(target);
-            foreach (string file in Directory.GetFiles(source))
-                File.Copy(file, Path.Combine(target, Path.GetFileName(file)), true);
-            foreach (string dir in Directory.GetDirectories(source))
-                CopyDirectory(dir, Path.Combine(target, Path.GetFileName(dir)));
-        }
-
-        private static void Kill(string name)
-        {
-            foreach (Process p in Process.GetProcessesByName(name))
-            {
-                try
-                {
-                    p.Kill();
-                    p.WaitForExit(2000);
-                }
-                catch { }
-            }
-        }
-
-        private static void Report(Action<string> progress, string message)
-        {
-            if (progress != null) progress(message);
-        }
-
-        internal static void Log(string message)
-        {
-            try
-            {
-                File.AppendAllText(
-                    Path.Combine(Path.GetTempPath(), "PPTBoardSetup.log"),
-                    DateTime.Now.ToString("s") + " " + message + Environment.NewLine);
             }
             catch { }
         }
     }
 
-    internal sealed class SetupForm : Form
+    private static void SignalEvent(string name)
     {
-        private readonly TextBox _path;
-        private readonly Label _status;
-        private readonly Button _install;
-        private readonly Button _browse;
-
-        public SetupForm(string target)
+        try
         {
-            Text = "PPTBoard " + Program.Version + " 安装";
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            StartPosition = FormStartPosition.CenterScreen;
-            MaximizeBox = false;
-            MinimizeBox = false;
-            ClientSize = new System.Drawing.Size(470, 205);
-            Font = new System.Drawing.Font("Microsoft YaHei UI", 9F);
-
-            Label title = new Label();
-            title.Text = "PPTBoard " + Program.Version;
-            title.Font = new System.Drawing.Font("Microsoft YaHei UI", 15F, System.Drawing.FontStyle.Bold);
-            title.AutoSize = true;
-            title.Location = new System.Drawing.Point(20, 15);
-            Controls.Add(title);
-
-            Label hint = new Label();
-            hint.Text = "白板浮层安装程序：复制文件、写入开机自启和卸载项。";
-            hint.AutoSize = true;
-            hint.ForeColor = System.Drawing.Color.DimGray;
-            hint.Location = new System.Drawing.Point(22, 52);
-            Controls.Add(hint);
-
-            Label pathLabel = new Label();
-            pathLabel.Text = "安装到：";
-            pathLabel.AutoSize = true;
-            pathLabel.Location = new System.Drawing.Point(22, 88);
-            Controls.Add(pathLabel);
-
-            _path = new TextBox();
-            _path.Text = target;
-            _path.Location = new System.Drawing.Point(88, 84);
-            _path.Width = 280;
-            Controls.Add(_path);
-
-            _browse = new Button();
-            _browse.Text = "浏览...";
-            _browse.Location = new System.Drawing.Point(375, 82);
-            _browse.Width = 72;
-            _browse.Click += delegate
+            using (var ev = EventWaitHandle.OpenExisting(name))
             {
-                using (FolderBrowserDialog dialog = new FolderBrowserDialog())
-                {
-                    dialog.Description = "选择 PPTBoard 安装目录";
-                    if (dialog.ShowDialog(this) == DialogResult.OK)
-                        _path.Text = dialog.SelectedPath;
-                }
+                ev.Set();
+            }
+        }
+        catch { }
+    }
+
+    private static void CopyDirectoryOverwrite(string src, string dst)
+    {
+        Directory.CreateDirectory(dst);
+        foreach (string file in Directory.GetFiles(src))
+        {
+            string destFile = Path.Combine(dst, Path.GetFileName(file));
+            File.Copy(file, destFile, true);
+        }
+        foreach (string sub in Directory.GetDirectories(src))
+        {
+            string destSub = Path.Combine(dst, Path.GetFileName(sub));
+            CopyDirectoryOverwrite(sub, destSub);
+        }
+    }
+
+    private sealed class SetupForm : Form
+    {
+        private readonly string _installDir;
+        private readonly Label _statusLabel;
+        private readonly Button _installButton;
+        private readonly Button _closeButton;
+        private readonly ProgressBar _progress;
+
+        public SetupForm(string installDir)
+        {
+            _installDir = installDir;
+            Text = "PPTBoard " + Version + " 安装程序";
+            Width = 460;
+            Height = 220;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+
+            var title = new Label
+            {
+                Text = "PPTBoard " + Version + "（放映浮层白板）",
+                Font = new Font("Microsoft YaHei UI", 12, FontStyle.Bold),
+                Left = 20, Top = 18, Width = 400, Height = 28
             };
-            Controls.Add(_browse);
+            var desc = new Label
+            {
+                Text = "安装位置：" + _installDir + "\r\n无需管理员权限，安装后自动启动监听器。",
+                Font = new Font("Microsoft YaHei UI", 9),
+                Left = 20, Top = 52, Width = 410, Height = 40
+            };
+            _statusLabel = new Label
+            {
+                Text = "点击“安装”开始。",
+                Font = new Font("Microsoft YaHei UI", 9),
+                Left = 20, Top = 98, Width = 410, Height = 22
+            };
+            _progress = new ProgressBar
+            {
+                Left = 20, Top = 122, Width = 406, Height = 16,
+                Style = ProgressBarStyle.Continuous
+            };
+            _installButton = new Button
+            {
+                Text = "安装",
+                Left = 248, Top = 148, Width = 84, Height = 28
+            };
+            _closeButton = new Button
+            {
+                Text = "取消",
+                Left = 342, Top = 148, Width = 84, Height = 28
+            };
 
-            _status = new Label();
-            _status.Text = "准备安装。";
-            _status.AutoSize = true;
-            _status.Location = new System.Drawing.Point(22, 122);
-            Controls.Add(_status);
+            _installButton.Click += OnInstallClick;
+            _closeButton.Click += delegate { Close(); };
 
-            _install = new Button();
-            _install.Text = "安装";
-            _install.Location = new System.Drawing.Point(270, 155);
-            _install.Width = 85;
-            _install.Height = 30;
-            _install.Click += delegate { StartInstall(); };
-            Controls.Add(_install);
-
-            Button close = new Button();
-            close.Text = "关闭";
-            close.Location = new System.Drawing.Point(362, 155);
-            close.Width = 85;
-            close.Height = 30;
-            close.Click += delegate { Close(); };
-            Controls.Add(close);
-
-            AcceptButton = _install;
+            Controls.Add(title);
+            Controls.Add(desc);
+            Controls.Add(_statusLabel);
+            Controls.Add(_progress);
+            Controls.Add(_installButton);
+            Controls.Add(_closeButton);
         }
 
-        private void StartInstall()
+        private void OnInstallClick(object sender, EventArgs e)
         {
-            string target = _path.Text.Trim();
-            if (target.Length == 0)
-            {
-                MessageBox.Show(this, "请填写安装目录。", "PPTBoard", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
+            _installButton.Enabled = false;
+            _closeButton.Enabled = false;
+            _progress.Style = ProgressBarStyle.Marquee;
 
-            _install.Enabled = false;
-            _browse.Enabled = false;
-            _path.Enabled = false;
-            _status.Text = "正在安装...";
-
-            Thread thread = new Thread(delegate()
+            ThreadPool.QueueUserWorkItem(delegate
             {
                 try
                 {
-                    Program.Install(target, delegate(string message)
+                    Install(_installDir, msg =>
                     {
-                        BeginInvoke(new Action<string>(SetStatus), message);
+                        BeginInvoke((Action)(() => _statusLabel.Text = msg));
                     });
-                    BeginInvoke(new Action(Finished));
+                    BeginInvoke((Action)(() =>
+                    {
+                        _progress.Style = ProgressBarStyle.Continuous;
+                        _progress.Value = 100;
+                        _statusLabel.Text = "安装完成。";
+                        _closeButton.Text = "完成";
+                        _closeButton.Enabled = true;
+                    }));
                 }
                 catch (Exception ex)
                 {
-                    Program.Log("ui failed: " + ex);
-                    BeginInvoke(new Action<string>(Failed), ex.Message);
+                    Log("ERROR: " + ex);
+                    BeginInvoke((Action)(() =>
+                    {
+                        _progress.Style = ProgressBarStyle.Continuous;
+                        _progress.Value = 0;
+                        _statusLabel.Text = "安装失败：" + ex.Message;
+                        _installButton.Enabled = true;
+                        _closeButton.Enabled = true;
+                    }));
                 }
             });
-            thread.IsBackground = true;
-            thread.Start();
-        }
-
-        private void SetStatus(string message)
-        {
-            _status.Text = message;
-        }
-
-        private void Finished()
-        {
-            _status.Text = "安装完成。";
-            MessageBox.Show(this, "PPTBoard " + Program.Version + " 已安装。", "安装完成",
-                MessageBoxButtons.OK, MessageBoxIcon.Information);
-            Close();
-        }
-
-        private void Failed(string message)
-        {
-            _status.Text = "安装失败。";
-            MessageBox.Show(this, "安装失败：" + message, "PPTBoard",
-                MessageBoxButtons.OK, MessageBoxIcon.Error);
-            _install.Enabled = true;
-            _browse.Enabled = true;
-            _path.Enabled = true;
         }
     }
 }

@@ -1,100 +1,203 @@
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using PPTBoard.Core.Models;
 
 namespace PPTBoard.App.Board;
 
-/// <summary>色相环：外圈彩虹、中心当前色预览、白色标记当前色相。支持鼠标与触摸拖动。</summary>
 public sealed class HueWheel : FrameworkElement
 {
-    public static readonly DependencyProperty HueProperty = DependencyProperty.Register(
-        nameof(Hue), typeof(double), typeof(HueWheel),
-        new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
+    private const int BitmapSize = 220;
+    private WriteableBitmap? _bitmap;
+    private double _hue;
+    private double _sat = 1.0;
+    private double _val = 1.0;
+    private bool _draggingMouse;
+    private TouchDevice? _dragTouch;
+    private int _dragStylusId = -1;
 
-    public static readonly DependencyProperty PreviewColorProperty = DependencyProperty.Register(
-        nameof(PreviewColor), typeof(Color), typeof(HueWheel),
-        new FrameworkPropertyMetadata(Colors.Black, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public static readonly DependencyProperty IsInteractiveProperty = DependencyProperty.Register(
-        nameof(IsInteractive), typeof(bool), typeof(HueWheel), new PropertyMetadata(true));
-
-    public double Hue
-    {
-        get => (double)GetValue(HueProperty);
-        set => SetValue(HueProperty, value);
-    }
-
-    public Color PreviewColor
-    {
-        get => (Color)GetValue(PreviewColorProperty);
-        set => SetValue(PreviewColorProperty, value);
-    }
-
-    public bool IsInteractive
-    {
-        get => (bool)GetValue(IsInteractiveProperty);
-        set => SetValue(IsInteractiveProperty, value);
-    }
-
-    public event Action<double>? HueChanged;
+    public event Action<double, double>? HueSaturationChanged;
 
     public HueWheel()
     {
-        if (!IsInteractive) return;
-        MouseLeftButtonDown += (_, e) => { CaptureMouse(); Pick(e.GetPosition(this)); e.Handled = true; };
-        MouseMove += (_, e) => { if (IsMouseCaptured) Pick(e.GetPosition(this)); };
-        MouseLeftButtonUp += (_, _) => ReleaseMouseCapture();
-        TouchDown += (_, e) => { CaptureTouch(e.TouchDevice); Pick(e.GetTouchPoint(this).Position); e.Handled = true; };
-        TouchMove += (_, e) => { if (e.TouchDevice.Captured == e.TouchDevice) Pick(e.GetTouchPoint(this).Position); e.Handled = true; };
-        TouchUp += (_, e) => { e.TouchDevice.Capture(null); e.Handled = true; };
+        Width = BitmapSize;
+        Height = BitmapSize;
+        Focusable = false;
+        RebuildBitmap();
+
+        MouseLeftButtonDown += (_, e) =>
+        {
+            if (e.StylusDevice is not null) return;
+            _draggingMouse = true;
+            CaptureMouse();
+            Pick(e.GetPosition(this));
+            e.Handled = true;
+        };
+        MouseMove += (_, e) =>
+        {
+            if (!_draggingMouse || e.StylusDevice is not null) return;
+            Pick(e.GetPosition(this));
+            e.Handled = true;
+        };
+        MouseLeftButtonUp += (_, e) =>
+        {
+            if (!_draggingMouse || e.StylusDevice is not null) return;
+            _draggingMouse = false;
+            ReleaseMouseCapture();
+            Pick(e.GetPosition(this));
+            e.Handled = true;
+        };
+        LostMouseCapture += (_, _) => _draggingMouse = false;
+
+        TouchDown += (_, e) =>
+        {
+            _dragTouch = e.TouchDevice;
+            CaptureTouch(e.TouchDevice);
+            Pick(e.GetTouchPoint(this).Position);
+            e.Handled = true;
+        };
+        TouchMove += (_, e) =>
+        {
+            if (_dragTouch?.Id != e.TouchDevice.Id) return;
+            Pick(e.GetTouchPoint(this).Position);
+            e.Handled = true;
+        };
+        TouchUp += (_, e) =>
+        {
+            if (_dragTouch?.Id != e.TouchDevice.Id) return;
+            Pick(e.GetTouchPoint(this).Position);
+            ReleaseTouchCapture(e.TouchDevice);
+            _dragTouch = null;
+            e.Handled = true;
+        };
+        LostTouchCapture += (_, e) =>
+        {
+            if (_dragTouch?.Id == e.TouchDevice.Id)
+                _dragTouch = null;
+        };
+
+        StylusDown += (_, e) =>
+        {
+            if (e.StylusDevice.TabletDevice?.Type == TabletDeviceType.Touch) return;
+            _dragStylusId = e.StylusDevice.Id;
+            CaptureStylus();
+            Pick(e.GetPosition(this));
+            e.Handled = true;
+        };
+        StylusMove += (_, e) =>
+        {
+            if (e.StylusDevice.Id != _dragStylusId) return;
+            Pick(e.GetPosition(this));
+            e.Handled = true;
+        };
+        StylusUp += (_, e) =>
+        {
+            if (e.StylusDevice.Id != _dragStylusId) return;
+            Pick(e.GetPosition(this));
+            _dragStylusId = -1;
+            if (IsStylusCaptured) ReleaseStylusCapture();
+            e.Handled = true;
+        };
+        LostStylusCapture += (_, _) => _dragStylusId = -1;
     }
 
-    private void Pick(Point p)
+    public void SetHsv(double h, double s, double v)
     {
-        if (!IsInteractive) return;
-        double radius = Math.Min(ActualWidth, ActualHeight) / 2 - 2;
-        double dx = p.X - ActualWidth / 2;
-        double dy = p.Y - ActualHeight / 2;
-        double distance = Math.Sqrt(dx * dx + dy * dy);
-        if (distance < radius * 0.55 || distance > radius + 8) return;
-
-        double angle = Math.Atan2(dy, dx) * 180 / Math.PI + 90;
-        if (angle < 0) angle += 360;
-        Hue = angle;
-        HueChanged?.Invoke(angle);
+        bool valChanged = Math.Abs(_val - v) > 0.005;
+        _hue = ((h % 360.0) + 360.0) % 360.0;
+        _sat = Math.Clamp(s, 0.0, 1.0);
+        _val = Math.Clamp(v, 0.0, 1.0);
+        if (valChanged)
+            RebuildBitmap();
+        InvalidateVisual();
     }
 
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
-        double size = Math.Min(ActualWidth, ActualHeight);
-        if (size <= 0) return;
+        double w = ActualWidth > 0 ? ActualWidth : BitmapSize;
+        double h = ActualHeight > 0 ? ActualHeight : BitmapSize;
+        if (_bitmap is not null)
+            dc.DrawImage(_bitmap, new Rect(0, 0, w, h));
 
-        var center = new Point(ActualWidth / 2, ActualHeight / 2);
-        double outer = size / 2 - 2;
-        double thickness = Math.Max(10, size * 0.10);
-        double mid = outer - thickness / 2;
-        double inner = outer - thickness;
+        double cx = w * 0.5;
+        double cy = h * 0.5;
+        double r = Math.Min(w, h) * 0.5 - 2.0;
 
-        for (int deg = 0; deg < 360; deg += 3)
-        {
-            var c = ColorMath.HsvToRgb(deg, 1, 1);
-            var brush = new SolidColorBrush(Color.FromRgb(c.R, c.G, c.B));
-            var pen = new Pen(brush, thickness) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat };
-            dc.DrawLine(pen, PointOn(center, mid, deg), PointOn(center, mid, deg + 3.2));
-        }
+        dc.DrawEllipse(null, new Pen(new SolidColorBrush(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF)), 1.5), new Point(cx, cy), r, r);
 
-        double discRadius = Math.Max(1, inner - 4);
-        dc.DrawEllipse(new SolidColorBrush(PreviewColor), null, center, discRadius, discRadius);
+        double rad = _hue * Math.PI / 180.0;
+        double ix = cx + Math.Cos(rad) * _sat * r;
+        double iy = cy + Math.Sin(rad) * _sat * r;
 
-        var marker = PointOn(center, mid, Hue);
-        dc.DrawEllipse(Brushes.White, new Pen(new SolidColorBrush(Color.FromArgb(80, 0, 0, 0)), 1), marker, 6, 6);
+        dc.DrawEllipse(null, new Pen(Brushes.Black, 3.0), new Point(ix, iy), 8, 8);
+        dc.DrawEllipse(null, new Pen(Brushes.White, 2.0), new Point(ix, iy), 8, 8);
     }
 
-    private static Point PointOn(Point center, double radius, double degrees)
+    private void Pick(Point p)
     {
-        double rad = (degrees - 90) * Math.PI / 180.0;
-        return new Point(center.X + radius * Math.Cos(rad), center.Y + radius * Math.Sin(rad));
+        double w = ActualWidth > 0 ? ActualWidth : BitmapSize;
+        double h = ActualHeight > 0 ? ActualHeight : BitmapSize;
+        double cx = w * 0.5;
+        double cy = h * 0.5;
+        double maxR = Math.Min(w, h) * 0.5 - 2.0;
+        if (maxR <= 1.0)
+            return;
+
+        double dx = p.X - cx;
+        double dy = p.Y - cy;
+        double dist = Math.Sqrt(dx * dx + dy * dy);
+        double sat = Math.Clamp(dist / maxR, 0.0, 1.0);
+        double hue = Math.Atan2(dy, dx) * 180.0 / Math.PI;
+        if (hue < 0) hue += 360.0;
+
+        _hue = hue;
+        _sat = sat;
+        InvalidateVisual();
+        HueSaturationChanged?.Invoke(_hue, _sat);
+    }
+
+    private void RebuildBitmap()
+    {
+        var bmp = new WriteableBitmap(BitmapSize, BitmapSize, 96, 96, PixelFormats.Bgra32, null);
+        int stride = BitmapSize * 4;
+        var pixels = new byte[stride * BitmapSize];
+        double cx = BitmapSize * 0.5;
+        double cy = BitmapSize * 0.5;
+        double maxR = BitmapSize * 0.5 - 2.0;
+        // Keep wheel recognizable even when brightness is very low.
+        double previewV = Math.Max(0.18, _val);
+
+        for (int y = 0; y < BitmapSize; y++)
+        {
+            for (int x = 0; x < BitmapSize; x++)
+            {
+                double dx = x - cx;
+                double dy = y - cy;
+                double dist = Math.Sqrt(dx * dx + dy * dy);
+                int idx = y * stride + x * 4;
+                if (dist > maxR + 1.0)
+                {
+                    pixels[idx + 3] = 0;
+                    continue;
+                }
+
+                double sat = Math.Clamp(dist / maxR, 0.0, 1.0);
+                double hue = Math.Atan2(dy, dx) * 180.0 / Math.PI;
+                if (hue < 0) hue += 360.0;
+
+                var (r, g, b) = ColorMath.HsvToRgb(hue, sat, previewV);
+                byte a = dist <= maxR ? (byte)255 : (byte)Math.Clamp((int)((maxR + 1.0 - dist) * 255.0), 0, 255);
+                pixels[idx + 0] = b;
+                pixels[idx + 1] = g;
+                pixels[idx + 2] = r;
+                pixels[idx + 3] = a;
+            }
+        }
+
+        bmp.WritePixels(new Int32Rect(0, 0, BitmapSize, BitmapSize), pixels, stride, 0);
+        bmp.Freeze();
+        _bitmap = bmp;
     }
 }

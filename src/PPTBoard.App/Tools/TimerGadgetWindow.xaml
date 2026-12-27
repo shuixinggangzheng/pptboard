@@ -1,0 +1,140 @@
+<host:OverlayWindow x:Class="PPTBoard.App.Tools.TimerGadgetWindow"
+                    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:host="clr-namespace:PPTBoard.App.Host"
+                    xmlns:local="clr-namespace:PPTBoard.App.Tools"
+                    Width="348" Height="276"
+                    Title="PPTBoard Timer">
+    <host:OverlayWindow.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/PPTBoard;component/Theme/RoundedStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </host:OverlayWindow.Resources>
+    <Border x:Name="Root" Width="348" Height="276" CornerRadius="18"
+            Background="#FAFFFFFF" BorderBrush="#FFDCE2EC" BorderThickness="1" Padding="16,12">
+        <Border.Effect>
+            <DropShadowEffect Color="#000000" Opacity="0.16" BlurRadius="22" ShadowDepth="5" />
+        </Border.Effect>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Draggable header: mode tabs + close -->
+            <Grid x:Name="HeaderDrag" Grid.Row="0" Background="Transparent" Margin="0,0,0,6">
+                <Border CornerRadius="10" Background="#FFF2F4F8" Padding="2" HorizontalAlignment="Left">
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="BtnModeCountdown" Height="28" Padding="12,0"
+                                Style="{StaticResource RoundedCompactButton}"
+                                Background="#FF1E88E5" BorderThickness="0"
+                                Foreground="#FFFFFFFF" FontSize="12" FontWeight="SemiBold"
+                                Content="倒计时" Click="OnCountdownModeClick" />
+                        <Button x:Name="BtnModeStopwatch" Height="28" Padding="12,0"
+                                Style="{StaticResource RoundedCompactButton}"
+                                Background="Transparent" BorderThickness="0"
+                                Foreground="#FF475467" FontSize="12" FontWeight="SemiBold"
+                                Content="正计时" Click="OnStopwatchModeClick" />
+                    </StackPanel>
+                </Border>
+                <Button x:Name="BtnClose" Width="30" Height="30" HorizontalAlignment="Right"
+                        Style="{StaticResource CircleSwatchButton}"
+                        Background="#FFF2F4F8" BorderThickness="0"
+                        Foreground="#FF667085" FontSize="14" Content="×" Click="OnCloseClick" />
+            </Grid>
+
+            <!-- Center Panel: Either 3-column smooth vertical wheel picker (HH:MM:SS) OR big live readout -->
+            <Grid Grid.Row="1" Margin="0,0,0,8">
+                <!-- Clean 3-row smooth vertical wheel picker -->
+                <Grid x:Name="WheelPickerArea">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Column labels -->
+                    <Grid Grid.Row="0" Margin="8,0,8,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="时" Foreground="#FF667085" FontSize="11" HorizontalAlignment="Center" />
+                        <TextBlock Grid.Column="2" Text="分" Foreground="#FF667085" FontSize="11" HorizontalAlignment="Center" />
+                        <TextBlock Grid.Column="4" Text="秒" Foreground="#FF667085" FontSize="11" HorizontalAlignment="Center" />
+                    </Grid>
+
+                    <!-- 3-wheel drum with clean center highlight band -->
+                    <Grid Grid.Row="1" Height="114">
+                        <Border Height="42" CornerRadius="12" Background="#FFF2F6FC" BorderBrush="#FFD8E6FA" BorderThickness="1"
+                                VerticalAlignment="Center" Margin="4,0" IsHitTestVisible="False" />
+                        <Grid Margin="8,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="16" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="16" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <local:WheelPickerControl x:Name="HourWheel" Grid.Column="0" Minimum="0" Maximum="23" />
+                            <TextBlock Grid.Column="1" Text=":" Foreground="#FF1C1E21" FontSize="26" FontWeight="Bold"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                            <local:WheelPickerControl x:Name="MinuteWheel" Grid.Column="2" Minimum="0" Maximum="59" />
+                            <TextBlock Grid.Column="3" Text=":" Foreground="#FF1C1E21" FontSize="26" FontWeight="Bold"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                            <local:WheelPickerControl x:Name="SecondWheel" Grid.Column="4" Minimum="0" Maximum="59" />
+                        </Grid>
+                    </Grid>
+                </Grid>
+
+                <!-- Big HH:MM:SS live readout (visible while running or in stopwatch/alarm mode) -->
+                <StackPanel x:Name="ReadoutArea" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <TextBlock x:Name="TimeDisplay" Text="00 : 05 : 00"
+                               Foreground="#FF1C1E21" FontSize="40" FontWeight="Bold"
+                               FontFamily="Consolas, Microsoft YaHei UI"
+                               HorizontalAlignment="Center" />
+                    <TextBlock x:Name="StatusHint" Text="" Visibility="Collapsed"
+                               Foreground="#FFE53935" FontSize="13" FontWeight="SemiBold"
+                               HorizontalAlignment="Center" Margin="0,2,0,0" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Quick presets (visible in idle countdown mode) -->
+            <UniformGrid x:Name="CountdownPresets" Grid.Row="2" Columns="4" Margin="0,0,0,10">
+                <Button Height="30" Margin="2,0" Style="{StaticResource RoundedCompactButton}"
+                        Background="#FFF2F4F8" BorderThickness="0" Foreground="#FF475467" FontSize="12" Content="1分" Tag="60" Click="OnPresetClick" />
+                <Button Height="30" Margin="2,0" Style="{StaticResource RoundedCompactButton}"
+                        Background="#FFF2F4F8" BorderThickness="0" Foreground="#FF475467" FontSize="12" Content="3分" Tag="180" Click="OnPresetClick" />
+                <Button Height="30" Margin="2,0" Style="{StaticResource RoundedCompactButton}"
+                        Background="#FFF2F4F8" BorderThickness="0" Foreground="#FF475467" FontSize="12" Content="5分" Tag="300" Click="OnPresetClick" />
+                <Button Height="30" Margin="2,0" Style="{StaticResource RoundedCompactButton}"
+                        Background="#FFF2F4F8" BorderThickness="0" Foreground="#FF475467" FontSize="12" Content="10分" Tag="600" Click="OnPresetClick" />
+            </UniformGrid>
+
+            <!-- Start/Pause + Reset -->
+            <Grid Grid.Row="3">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="BtnStartPause" Grid.Column="0" Height="38" Margin="0,0,8,0"
+                        Style="{StaticResource RoundedPillButton}"
+                        Background="#FF1E88E5" BorderThickness="0"
+                        Foreground="#FFFFFFFF" FontSize="14" FontWeight="SemiBold"
+                        Content="开始" Click="OnStartPauseClick" />
+                <Button x:Name="BtnReset" Grid.Column="1" Width="76" Height="38"
+                        Style="{StaticResource RoundedPillButton}"
+                        Background="#FFF2F4F8" BorderBrush="#FFDCE2EC" BorderThickness="1"
+                        Foreground="#FF475467" FontSize="13" FontWeight="SemiBold"
+                        Content="重置" Click="OnResetClick" />
+            </Grid>
+        </Grid>
+    </Border>
+</host:OverlayWindow>

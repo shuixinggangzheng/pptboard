@@ -1,13 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.18362.0</TargetFramework>
     <UseWPF>true</UseWPF>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>PPTBoard.Render</AssemblyName>
+    <RootNamespace>PPTBoard.Render</RootNamespace>
+    <Version>1.0.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\PPTBoard.App\PPTBoard.App.csproj" />
+    <ProjectReference Include="..\..\src\PPTBoard.Core\PPTBoard.Core.csproj" />
+    <ProjectReference Include="..\..\src\PPTBoard.Ink\PPTBoard.Ink.csproj" />
+    <ProjectReference Include="..\..\src\PPTBoard.Wps\PPTBoard.Wps.csproj" />
   </ItemGroup>
 </Project>

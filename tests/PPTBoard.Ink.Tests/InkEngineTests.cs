@@ -1,205 +1,284 @@
 using PPTBoard.Core.Models;
+using PPTBoard.Core.Theme;
 using PPTBoard.Ink;
 using Xunit;
 
 namespace PPTBoard.Ink.Tests;
 
-public class InkEngineTests
+public sealed class InkEngineTests
 {
-    private static InkEngine NewEngine() => new();
-
-    private static void DrawLine(InkEngine e, int pointerId, double x1, double y1, double x2, double y2)
+    [Fact]
+    public void DefaultStyle_IsRedWidth3()
     {
-        e.PointerDown(pointerId, x1, y1);
-        e.PointerMove(pointerId, (x1 + x2) / 2, (y1 + y2) / 2);
-        e.PointerMove(pointerId, x2, y2);
-        e.PointerUp(pointerId);
+        var engine = new InkEngine();
+        Assert.Equal(InkColor.Red, engine.Style.Color);
+        Assert.Equal(3.0, engine.Style.Width);
+        Assert.Equal(InkTool.Pen, engine.Tool);
     }
 
     [Fact]
-    public void SinglePointer_CreatesOneCompletedStroke()
+    public void SingleStroke_CommittedOnPointerUp()
     {
-        var e = NewEngine();
-        DrawLine(e, 1, 10, 10, 110, 10);
+        var engine = new InkEngine();
+        engine.PointerDown(1, 10, 20);
+        engine.PointerMove(1, 50, 60);
+        Assert.Single(engine.ActiveStrokes);
+        Assert.Empty(engine.Document.CurrentPage.Strokes);
 
-        Assert.Single(e.Document.Current.Strokes);
-        var stroke = e.Document.Current.Strokes[0];
-        Assert.False(stroke.IsActive);
-        Assert.Equal(3, stroke.Points.Count);
-        Assert.Equal(InkColor.Red, stroke.Color);
-        Assert.Equal(6, stroke.Width);
+        engine.PointerUp(1);
+        Assert.Empty(engine.ActiveStrokes);
+        Assert.Single(engine.Document.CurrentPage.Strokes);
+        Assert.Equal(2, engine.Document.CurrentPage.Strokes[0].Points.Count);
     }
 
     [Fact]
-    public void MultiTouch_TwoPointers_TwoIndependentStrokes()
+    public void FourFingers_IndependentConcurrentStrokes()
     {
-        var e = NewEngine();
-        e.PointerDown(1, 10, 10);
-        e.PointerDown(2, 10, 100);
-        e.PointerMove(1, 90, 10);
-        e.PointerMove(2, 190, 100);
-        e.PointerUp(1);
-        e.PointerMove(2, 290, 100);
-        e.PointerUp(2);
+        var engine = new InkEngine();
+        for (int id = 1; id <= 4; id++)
+            engine.PointerDown(id, id * 20, 10);
 
-        Assert.Equal(2, e.Document.Current.Strokes.Count);
-        Assert.All(e.Document.Current.Strokes, s => Assert.False(s.IsActive));
-        Assert.Equal(2, e.Document.Current.Strokes[0].Points.Count);
-        Assert.Equal(3, e.Document.Current.Strokes[1].Points.Count);
+        for (int id = 1; id <= 4; id++)
+            engine.PointerMove(id, id * 20, 80);
+
+        Assert.Equal(4, engine.ActiveStrokes.Count);
+
+        for (int id = 1; id <= 4; id++)
+            engine.PointerUp(id);
+
+        Assert.Equal(4, engine.Document.CurrentPage.Strokes.Count);
     }
 
     [Fact]
-    public void StyleChange_DoesNotAffectExistingStroke()
+    public void StrokeStyle_FrozenAtPointerDown()
     {
-        var e = NewEngine();
-        e.PointerDown(1, 10, 10);
-        e.SetStyle(new PenStyle(InkColor.Red, 16));
-        e.PointerMove(1, 60, 10);
-        e.PointerUp(1);
+        var engine = new InkEngine();
+        engine.SetColor(InkColor.Red);
+        engine.SetWidth(4);
+        engine.PointerDown(1, 0, 0);
+        engine.SetColor(InkColor.Blue);
+        engine.SetWidth(16);
+        engine.PointerMove(1, 100, 0);
+        engine.PointerUp(1);
 
-        Assert.Equal(InkColor.Red, e.Document.Current.Strokes[0].Color);
-        Assert.Equal(6, e.Document.Current.Strokes[0].Width);
+        var s = engine.Document.CurrentPage.Strokes[0];
+        Assert.Equal(InkColor.Red, s.Style.Color);
+        Assert.Equal(4.0, s.Style.Width);
     }
 
     [Fact]
-    public void Undo_RemovesLastCompletedStroke_ButNotActiveOne()
+    public void FineEraser_SplitsIntersectingStroke()
     {
-        var e = NewEngine();
-        DrawLine(e, 1, 10, 10, 60, 10);
-        e.PointerDown(2, 100, 100);
-        e.PointerMove(2, 150, 100);
+        var engine = new InkEngine();
+        engine.PointerDown(1, 10, 50);
+        engine.PointerMove(1, 200, 50);
+        engine.PointerUp(1);
 
-        bool undone = e.Undo();
+        engine.SetTool(InkTool.Eraser);
+        engine.PointerDown(2, 100, 55);
+        engine.PointerUp(2);
 
-        Assert.True(undone);
-        Assert.Single(e.Document.Current.Strokes);
-        Assert.True(e.Document.Current.Strokes[0].IsActive);
+        Assert.Equal(2, engine.Document.CurrentPage.Strokes.Count);
     }
 
     [Fact]
-    public void Eraser_RemovesWholeStroke_AndUndoRestoresIt()
+    public void EraserUndo_RestoresOriginalStrokes()
     {
-        var e = NewEngine();
-        DrawLine(e, 1, 100, 100, 300, 100);
-        Assert.Single(e.Document.Current.Strokes);
+        var engine = new InkEngine();
+        engine.PointerDown(1, 10, 10); engine.PointerMove(1, 100, 10); engine.PointerUp(1);
+        engine.PointerDown(1, 10, 30); engine.PointerMove(1, 100, 30); engine.PointerUp(1);
 
-        e.SetTool(InkTool.Eraser);
-        e.PointerDown(2, 200, 100);
-        e.PointerMove(2, 210, 100);
-        e.PointerUp(2);
+        engine.SetTool(InkTool.Eraser);
+        engine.PointerDown(2, 50, 10);
+        engine.PointerMove(2, 50, 30);
+        engine.PointerUp(2);
+        Assert.Equal(4, engine.Document.CurrentPage.Strokes.Count);
 
-        Assert.Empty(e.Document.Current.Strokes);
-
-        Assert.True(e.Undo());
-        Assert.Single(e.Document.Current.Strokes);
-        Assert.Equal(3, e.Document.Current.Strokes[0].Points.Count);
+        Assert.True(engine.Undo());
+        Assert.Equal(2, engine.Document.CurrentPage.Strokes.Count);
     }
 
     [Fact]
-    public void EraserGesture_IsOneUndoStep()
+    public void Undo_RevertsLastStrokeAndStopsWhenEmpty()
     {
-        var e = NewEngine();
-        DrawLine(e, 1, 100, 100, 300, 100);
-        DrawLine(e, 1, 100, 200, 300, 200);
-
-        e.SetTool(InkTool.Eraser);
-        e.PointerDown(2, 200, 100);
-        e.PointerMove(2, 200, 200);
-        e.PointerUp(2);
-        Assert.Empty(e.Document.Current.Strokes);
-
-        e.Undo();
-        Assert.Equal(2, e.Document.Current.Strokes.Count);
+        var engine = new InkEngine();
+        engine.PointerDown(1, 0, 0); engine.PointerMove(1, 20, 20); engine.PointerUp(1);
+        Assert.True(engine.Undo());
+        Assert.Empty(engine.Document.CurrentPage.Strokes);
+        Assert.False(engine.Undo());
     }
 
     [Fact]
-    public void ClearPage_IsUndoable()
+    public void UndoStack_CappedAt100Steps()
     {
-        var e = NewEngine();
-        DrawLine(e, 1, 10, 10, 60, 10);
-        DrawLine(e, 1, 10, 40, 60, 40);
+        var engine = new InkEngine();
+        for (int i = 0; i < ThemeTokens.MaxUndoSteps + 15; i++)
+        {
+            engine.PointerDown(1, i, 10);
+            engine.PointerUp(1);
+        }
 
-        Assert.True(e.ClearCurrentPage());
-        Assert.Empty(e.Document.Current.Strokes);
-
-        Assert.True(e.Undo());
-        Assert.Equal(2, e.Document.Current.Strokes.Count);
+        Assert.Equal(ThemeTokens.MaxUndoSteps, engine.Document.CurrentPage.UndoCount);
+        int undone = 0;
+        while (engine.Undo()) undone++;
+        Assert.Equal(ThemeTokens.MaxUndoSteps, undone);
     }
 
     [Fact]
-    public void Pages_HaveIndependentStrokesAndUndoStacks()
+    public void ClearCurrentPage_IsUndoable()
     {
-        var e = NewEngine();
-        DrawLine(e, 1, 10, 10, 60, 10);
+        var engine = new InkEngine();
+        engine.PointerDown(1, 0, 0); engine.PointerMove(1, 50, 50); engine.PointerUp(1);
+        engine.ClearCurrentPage();
+        Assert.Empty(engine.Document.CurrentPage.Strokes);
 
-        int page2 = e.Document.AddPageAfterCurrent();
-        Assert.Equal(1, page2);
-        DrawLine(e, 1, 10, 10, 60, 10);
-
-        e.Undo();
-        Assert.Empty(e.Document.Current.Strokes);
-
-        Assert.True(e.Document.GoTo(0));
-        Assert.Single(e.Document.Current.Strokes);
+        Assert.True(engine.Undo());
+        Assert.Single(engine.Document.CurrentPage.Strokes);
     }
 
     [Fact]
-    public void DeleteLastPage_IsRefused()
+    public void PointerCancel_DiscardsActiveStroke_AndIsIdempotent()
     {
-        var e = NewEngine();
-        Assert.False(e.Document.DeleteCurrentPage());
-        Assert.Equal(1, e.Document.PageCount);
+        var engine = new InkEngine();
+        engine.PointerDown(9, 10, 10);
+        engine.PointerMove(9, 50, 50);
+        engine.PointerCancel(9);
+        engine.PointerCancel(9);
+
+        Assert.Empty(engine.ActiveStrokes);
+        Assert.Empty(engine.Document.CurrentPage.Strokes);
     }
 
     [Fact]
-    public void Clear_OnEmptyPage_ReturnsFalse()
+    public void SinglePointStroke_HitTestWorks()
     {
-        var e = NewEngine();
-        Assert.False(e.ClearCurrentPage());
+        var s = new InkStroke(1, new PenStyle(InkColor.Red, 8));
+        s.AddPoint(50, 50);
+        Assert.True(s.HitTest(52, 52, 5));
+        Assert.False(s.HitTest(100, 100, 5));
     }
 
     [Fact]
-    public void EraserMiss_DoesNotRemove()
+    public void Pages_AreIsolated()
     {
-        var e = NewEngine();
-        DrawLine(e, 1, 100, 100, 300, 100);
+        var engine = new InkEngine();
+        engine.PointerDown(1, 10, 10); engine.PointerUp(1);
+        engine.AddPage();
+        Assert.Empty(engine.Document.CurrentPage.Strokes);
 
-        e.SetTool(InkTool.Eraser);
-        e.PointerDown(2, 200, 300);
-        e.PointerUp(2);
+        engine.PointerDown(1, 20, 20); engine.PointerUp(1);
+        engine.PointerDown(1, 30, 30); engine.PointerUp(1);
+        Assert.Equal(2, engine.Document.CurrentPage.Strokes.Count);
 
-        Assert.Single(e.Document.Current.Strokes);
+        engine.SelectPage(0);
+        Assert.Single(engine.Document.CurrentPage.Strokes);
     }
 
     [Fact]
-    public void StrokeBounds_IncludeWatercolorOuterWetEdge()
+    public void DeletePage_BeforeCurrent_DecrementsCurrentIndex()
     {
-        var e = NewEngine();
-        e.PointerDown(1, 100, 100);
-        var stroke = e.Document.Current.Strokes[0];
-        double half = 6 * WatercolorProfile.OuterScale / 2;
+        var doc = new InkDocument();
+        doc.AddPage(); // index 1
+        doc.AddPage(); // index 2
+        Assert.Equal(2, doc.CurrentIndex);
 
-        Assert.Equal(100 - half, stroke.Bounds.Left, 6);
-        Assert.Equal(100 - half, stroke.Bounds.Top, 6);
-
-        e.PointerMove(1, 200, 100);
-        Assert.Equal(200 + half, stroke.Bounds.Right, 6);
-        Assert.Equal(100 + half, stroke.Bounds.Bottom, 6);
+        Assert.True(doc.DeletePage(0));
+        Assert.Equal(2, doc.PageCount);
+        Assert.Equal(1, doc.CurrentIndex);
+        Assert.Equal(1, doc.Pages[0].PageNumber);
+        Assert.Equal(2, doc.Pages[1].PageNumber);
     }
 
     [Fact]
-    public void Eraser_HitsWatercolorWetEdge_ButNotFarOutsideIt()
+    public void DeletePage_CurrentLast_ClampsToLast()
     {
-        var e = NewEngine();
-        DrawLine(e, 1, 100, 100, 300, 100); // width 6 -> outer half 4.8 + eraser 16 = 20.8
+        var doc = new InkDocument();
+        doc.AddPage();
+        doc.AddPage();
+        Assert.True(doc.DeletePage(2));
+        Assert.Equal(2, doc.PageCount);
+        Assert.Equal(1, doc.CurrentIndex);
+    }
 
-        e.SetTool(InkTool.Eraser);
-        e.PointerDown(2, 200, 121);
-        e.PointerUp(2);
-        Assert.Single(e.Document.Current.Strokes);
+    [Fact]
+    public void DeletePage_OutOfBounds_ReturnsFalse()
+    {
+        var doc = new InkDocument();
+        Assert.False(doc.DeletePage(-1));
+        Assert.False(doc.DeletePage(1));
+        Assert.Equal(1, doc.PageCount);
+    }
 
-        e.PointerDown(2, 200, 119.5);
-        e.PointerUp(2);
-        Assert.Empty(e.Document.Current.Strokes);
+    [Fact]
+    public void DeletePage_OnlyPage_LeavesOneBlankPage()
+    {
+        var engine = new InkEngine();
+        engine.PointerDown(1, 10, 10); engine.PointerUp(1);
+        Assert.True(engine.DeletePage(0));
+        Assert.Equal(1, engine.Document.PageCount);
+        Assert.Equal(0, engine.Document.CurrentIndex);
+        Assert.Empty(engine.Document.CurrentPage.Strokes);
+    }
+
+    [Fact]
+    public void ResetAll_LeavesOneBlankPage()
+    {
+        var engine = new InkEngine();
+        engine.PointerDown(1, 10, 10); engine.PointerUp(1);
+        engine.AddPage();
+        engine.PointerDown(1, 20, 20); engine.PointerUp(1);
+        engine.AddPage();
+
+        engine.ResetAll();
+        Assert.Equal(1, engine.Document.PageCount);
+        Assert.Equal(0, engine.Document.CurrentIndex);
+        Assert.Equal(1, engine.Document.CurrentPage.PageNumber);
+        Assert.Empty(engine.Document.CurrentPage.Strokes);
+    }
+
+    [Fact]
+    public void SeewoStrokeGeometry_SinglePointReturnsEmpty()
+    {
+        var s = new InkStroke(1, PenStyle.Default);
+        s.AddPoint(50, 50, 0.5f, 0);
+        Assert.Empty(SeewoStrokeGeometry.BuildOutline(s));
+    }
+
+    [Fact]
+    public void SeewoStrokeGeometry_SlowWiderThanFastStroke()
+    {
+        var slow = new InkStroke(1, new PenStyle(InkColor.Red, 10));
+        var fast = new InkStroke(2, new PenStyle(InkColor.Red, 10));
+        for (int i = 0; i <= 10; i++)
+        {
+            slow.AddPoint(i * 10, 100, 0.5f, i * 120.0); // ~0.08 DIP/ms
+            fast.AddPoint(i * 10, 100, 0.5f, i * 4.0);   // ~2.5 DIP/ms
+        }
+
+        var slowPoly = SeewoStrokeGeometry.BuildOutline(slow);
+        var fastPoly = SeewoStrokeGeometry.BuildOutline(fast);
+        Assert.True(slowPoly.Count > 10);
+        Assert.True(fastPoly.Count > 10);
+
+        double slowSpanY = slowPoly.Max(p => p.Y) - slowPoly.Min(p => p.Y);
+        double fastSpanY = fastPoly.Max(p => p.Y) - fastPoly.Min(p => p.Y);
+        Assert.True(slowSpanY > fastSpanY, $"Expected slow ({slowSpanY:F2}) > fast ({fastSpanY:F2})");
+    }
+
+    [Fact]
+    public void SeewoStrokeGeometry_ExitTipTapersBelowMiddleWidth()
+    {
+        var s = new InkStroke(1, new PenStyle(InkColor.Red, 12));
+        for (int i = 0; i <= 12; i++)
+            s.AddPoint(i * 15, 100, 0.5f, i * 15.0);
+
+        var poly = SeewoStrokeGeometry.BuildOutline(s);
+        Assert.True(poly.Count > 16);
+
+        var mid = poly.Where(p => p.X >= 80 && p.X <= 100).ToList();
+        var tip = poly.Where(p => p.X >= 170).ToList();
+        double midSpan = mid.Max(p => p.Y) - mid.Min(p => p.Y);
+        double tipSpan = tip.Max(p => p.Y) - tip.Min(p => p.Y);
+        Assert.True(tipSpan < midSpan, $"Expected tapered tip ({tipSpan:F2}) < mid ({midSpan:F2})");
     }
 }
